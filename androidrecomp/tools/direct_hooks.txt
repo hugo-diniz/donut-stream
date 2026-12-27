@@ -1,0 +1,70 @@
+# Direct calls the host can override (local, 2026-11-30). Image offsets in libscorpio.so, hex, one per line.
+# Every direct call or jump to a listed function goes through arc_dispatch, so arc_register_override sees it
+# the same way it sees a call through a pointer. Read by tools\lifter.py (Lifter.call_expr) when lifting, and by
+# tools\apply_direct_hooks.py to patch already generated files without a re-lift. CODE-MAP "Mod hooks".
+
+0x99d1b8   # store display-list builder (jumped to from 0x8fd698 in show_category): store sort / filter / hide locked
+0x10544e4  # town object on-screen test (called from the visibility update 0x1046cec): mods\camera.cpp WideCullHook
+0x11dac8c  # building visibility check by distance (called from 0x11410a8): mods\camera.cpp BuildingCullHook (log)
+0x143d298  # runtime art atlas page creation (called from 0xd7e3d8, one per size class): mods\camera.cpp AtlasPageHook
+0xc00400   # CustomStoreMenus page-open (called from show_category 0x8f1238): readable rewrite in mods\store_src.cpp (pilot)
+0x8efc14   # store open (1 direct jump, from 0x97844c): mods\store_src.cpp OpenHook
+0x8f01b8   # store reload (12 direct calls): mods\store_src.cpp ReloadHook
+0x8f0aac   # store select category (5 direct calls): mods\store_src.cpp SelectHook
+0x8f0d28   # store show category, the tab switch (4 direct calls): mods\store_src.cpp ShowHook
+0x97afb0   # store item parser (1 direct call, from 0x95f568 in 0x95f39c): mods\store_src.cpp ParseItemHook
+0x12ac160  # floating text over the town (14 direct calls): mods\landing_src.cpp FloatingShowHook, check mode only
+0x129dc34  # HUD: an element flies to a counter (4 direct calls): mods\landing_src.cpp HudFlyToHook
+0x129e088  # HUD: an element flies to a listed counter (4 direct calls): mods\landing_src.cpp HudFlyToListedHook
+0x103f500  # reward getter: money (91 direct calls): mods\reward_src.cpp MoneyHook
+0x103f66c  # reward getter: XP (69 direct calls): mods\reward_src.cpp XpHook
+0x103f7d8  # reward getter: donuts (90 direct calls): mods\reward_src.cpp DonutsHook
+0x103f944  # reward getter: a special currency (81 direct calls): mods\reward_src.cpp SpecialHook
+0x1040424  # reward resolve (7 direct calls): mods\reward_src.cpp ResolveHook
+0x12a9f08  # indicator manager's per-frame update (3 direct calls): mods\update_src.cpp UpdateHook
+0x12ad758  # reward drop (8 direct calls): mods\drops_src.cpp DropHook
+0x12a03fc  # indicator item on an owner (30 direct calls): mods\drops_src.cpp CreateOnOwnerHook, check mode only
+0x12a1f04  # indicator item at a point (14 direct calls): mods\drops_src.cpp CreateAtPointHook, check mode only
+0x109c500  # one reward piece awarded with no item (13 direct calls): mods\drops_src.cpp AwardPieceHook, check mode only
+0x10cd3ac  # weather sprite grid update (6 direct calls from 0x10cf36c, 0x10cf410, 0x10cf580, 0x10cf5f0): mods\weather.cpp WeatherGridHook
+0x10cd2e0  # weather sprite grid size (called from 0x10cd2ac, 0x10cd3ac, 0x10cf36c): mods\weather.cpp GridForZoomHook
+0x891a10   # character panel builder (called from the state's entry 0x891610 and 0x8932a8): mods\town.cpp CharacterPanelHook
+0x892944   # character job list: the provider's fill (1 direct call, from 0x891a10): mods\joblist.cpp ProviderFillHook
+0x80e4c8   # GameState_BuildingSelected::SetSelectedBuilding (1 direct call): mods\joblist.cpp SelectBuildingHook
+0x123e0a8  # select a citizen, opens their panel (8 direct calls): mods\joblist.cpp SelectHook
+0xe1bb0c   # building pick (touch, predicate, kind), 11 callers; the town tap 0x8a9090 at 0x8a972c: mods\tap.cpp TapPickHook
+0x12a10f4  # indicator per-item step and placement (4 callers, the manager update 0x12a9f08 among them): mods\indicators.cpp PlaceHook
+0x129d520  # HUD flight step of one flying element (called from the flyer's update 0x129d3a8): mods\indicators.cpp FlyStepHook
+0x129051c  # town bonus on a money and an XP amount (2 direct calls): mods\bonus_src.cpp ApplyHook
+0xef3088   # rating part of the town bonus (4 direct calls): mods\bonus_src.cpp RatingHook
+0x1290818  # town bonus on a reward (4 direct calls): mods\bonus_src.cpp RewardHook
+0xec92b0   # shared requirement pool, jobs (2 direct calls): mods/pool_src.cpp JobsHook
+0xf905c4   # shared requirement pool, quests (1 direct call): mods/pool_src.cpp QuestsHook
+0x1036c78  # lookup of an object by id: cache tree, else a walk over the whole set (131 direct calls): mods/idfind_src.cpp FindHook
+0x142eb4c  # text pool: search of its source files (1 direct call, from the pool lookup 0x142e980): mods/textpool_src.cpp SearchHook
+0x13e4194  # zip stream read (2 direct calls, 0xd89424 and 0xd895dc; otherwise vtable +0x10): mods/textpool_src.cpp ZipReadHook
+0xda31e0   # TinyXML-2 XMLElement::Attribute (544 direct calls, 11.7 million a load): mods/xml_src.cpp AttributeHook
+0x13cbf90  # string to id table (7 direct calls; wrappers 0x13cbd68, 0x13cc264): mods/intern_src.cpp InternHook
+0xe74adc   # XML get string attribute (540 direct calls): mods/xml_src.cpp GetStringHook
+0xe7533c   # XML get bool attribute (846 direct calls): mods/xml_src.cpp GetBoolHook
+0xe770d8   # XML get id attribute (552 direct calls): mods/xml_src.cpp GetIdHook
+0xe754a8   # substitution check for values starting with _ (load step 10): mods/xml_src.cpp SubstHook
+0xe5fa38   # builds a section of attributes (4 direct calls; load step 11): mods/xml_src.cpp BuildSectionHook
+0xe624b0   # a section's value for a key (1,211 direct calls; load step 11): mods/xml_src.cpp SectionValueHook
+0x724abc   # play the uiwarning sound (6 direct calls): mods\town.cpp WarningSoundHook
+0xd8fb50   # Kwik-E-Mart catalogue fetch start (5 direct calls): mods\store.cpp FetchStartHook
+0x129468c  # MenuManager picture file queue (26 direct calls): mods\store_src.cpp PictureQueueHook (trace, ARC_TRACE_STORE_PICTURES)
+0x11e9c98  # BuildingInstance hide (1 direct call, from 0xeed5ac): mods\town.cpp BuildingHideHook, the sprite guard
+0x11e9d0c  # BuildingInstance show (1 direct call, from 0xeed4d0): mods\town.cpp BuildingShowProbeHook (ARC_SPRITE_PROBE=1)
+0xc26710   # menu 19 makes one row (mods\joblist.cpp MakeRowHook: jobs that cannot be started, left out)
+0x1145008  # the order objects are drawn in (1 direct call, from 0x1144ea4): mods\drawsort_src.cpp SortHook, check mode and times only
+0x1441f84  # art atlas: one picture loaded into a page (1 direct call, from 0x1441cc0): mods\camera.cpp AtlasLoadHook
+0x1441cc0  # art atlas: one page's update (8 direct calls, from 0x143d76c): mods\camera.cpp AtlasUpdateHook
+0x113dec8  # the first building of a type (77 direct calls): mods\idfind_src.cpp FirstOfTypeHook
+0x1442870  # art atlas: a picture opened and unpacked (1 direct call, from 0x1441f84): mods\camera.cpp PictureUnpackHook
+0x13e9c38  # a sound effect starts (10 direct calls, all in the sound manager): mods\town.cpp PlaySoundHook
+0x143d7f0  # art atlas: a drawn picture's place (18 direct calls): mods\atlas_src.cpp FindPictureHook
+0x1400b7c  # a menu picture is handed its place in the art atlas (7 direct calls): mods\town.cpp PicturePlaceHook
+0x1293354  # a menu is laid out (2 direct calls): mods\title.cpp LayoutMenuHook
+0xf78110   # ScriptManager_Run (276 direct calls): mods\town.cpp ScriptRunTraceHook (ARC_TRACE_GOTO)
+0xf79374   # is a script running on this object (30 direct calls): mods\town.cpp ScriptBusyHook
