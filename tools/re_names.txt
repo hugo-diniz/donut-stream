@@ -1,0 +1,133 @@
+# re_names.txt -- names for libscorpio functions, by image offset, used by re.py. One per line: ADDRESS NAME.
+# Add a line whenever a function is identified; CODE-MAP.md has the details and how each was confirmed.
+
+# lifecycle (JNI entry points)
+0x145edc8 jni_pause
+0x145edec jni_resume
+0x145ee10 jni_destroy
+0x13c9954 App_OnPause
+0x13c9990 App_OnResume
+0x13c8e84 App_Get
+
+# fonts
+0x9d965c FontChooser_helvetica_or_comic
+0x9d8b2c FontManager_LoadFontSize
+0x9d979c FontManager_GetFontForSize
+0x9d55cc FontManager_ClearFileCache
+0x9d5738 FontManager_RegisterFonts
+0x13c86c8 FontManager_Get
+0x7a2988 Config_ApplyCustomFontFlag
+0xda9874 Config_GetBool
+0x1427a94 Font_OpenFace_FT_Open_Face
+0x1427be4 Font_SetCharSize
+0x147b94c FT_Open_Face
+0x1427b54 Font_StreamRead
+0xd7d82c Packs_RemountCoreResCore
+
+# event dates
+0xe22348 Date_Parse_sscanf_to_time
+0xe21e90 Date_TmToTime
+0xe22488 Date_NowInWindow_difftime
+0x73b54c Requirement_TimeWindow_startDate_endDate
+
+# saves
+0xdcaa34 SaveWorker_Loop
+0xdcaa9c SaveWorker_Step
+0xdd66d0 WholeLandSession_Update_SaveTimers
+
+# audio: sound manager (singleton at *0x1adff68) and mixer categories
+0x726f00 Sound_SetMusicVolume
+0x726f20 Sound_PushVolumes
+0x726f6c Sound_Update_ReleasesMuteWhenRefcountZero
+0x727010 Sound_RequestMute_refcount_plus1
+0x726e80 Sound_ReleaseMute_pending_plus1
+0x726ee0 Sound_SetSfxVolume
+0x122a74c LoadingState_Enter_mutes
+0x122bd84 LoadingState_Exit_releases
+0x1235a74 GameState_Enter_mutes
+0x123d824 GameState_Method8_releases
+0x12325a0 FriendState_Enter_mutes
+0x1234758 FriendState_Method8_releases
+0x11fc2f4 TriggerVideoAction_Start_mutes
+0x11fc548 TriggerVideoAction_End_releases
+0x105b2f0 Unknown_mutes_from_e5e09c
+0x105bfec Unknown_releases
+0x8556cc GameState_Scratch_Enter_muteall
+0x856984 GameState_Scratch_Exit_unmuteall
+0x965aa0 GameState_Minigame_Enter_muteall
+0x965ef4 GameState_Minigame_Exit_unmuteall
+0x9d4f70 Game_UpdateFrame_dt
+0x13ed310 BGStreamingOALSoundController_SetGain_ifSourceRelative
+0x13ed4bc BGStreamingOALSoundController_PositionalGain
+0x13ed63c BGStreamingOALSoundController_SetPitch
+0x13ed7ec BGStreamingOALSoundController_SetRolloff
+0x13ed8a4 BGStreamingOALSoundController_SetRefDistance
+0x13e9ad0 MusicStreamer_Update_dt
+0x172e374 Unknown_uses_difftime
+0x727050 Sound_MuteAll
+0x72706c Sound_UnmuteAll
+0x726e00 Sound_OnPause_SuspendDevice
+0x13e8084 Mixer_SetCategoryVolume
+0x13e8180 Mixer_MuteCategoryByName
+0x13e81e4 Mixer_UnmuteCategoryByName
+0x13e8244 Mixer_MuteAll
+0x13e82ac Mixer_UnmuteAll
+0x13e7074 Category_Mute
+0x13e70c0 Category_Unmute
+0x13e6fac Category_SetVolume
+0x13e6fec Category_EffectiveGain
+0x13e75ac Sound_ApplyGain
+0x12d2534 Settings_ApplyAudioPrefs
+0x12d2a20 JNI_CallStaticFloatMethodV_wrapper
+0x12c5a64 JNI_CallStaticBooleanMethodV_wrapper
+0x13f70bc Audio_OpenDevice_alcOpenDevice
+
+# misc
+0x12d3328 Java_isThreadComplete
+0x13e4bcc Mutex_Lock
+0x13e4bd4 Mutex_Unlock
+
+# UI menus and window size (2026-11-30, CODE-MAP "UI menus")
+0x1292e70 MenuManager_ShowMenu
+0x1293234 MenuManager_GetMenu
+0x129439c MenuManager_HideMenu
+0x1293354 MenuManager_LayoutMenu
+0x12928e8 MenuManager_OnResize
+0x129255c MenuManager_ctor
+0x1283c80 Menu_Hide_base
+0x1255858 HUDHandler_Update
+0x1252644 HUDHandler_ShowHUDMenus
+0x12517b0 HUDHandler_CreateHUDMenus_site
+0x1460ce0 BGOGLES2Renderer_Resize
+0x145f9d4 JNI_OGLESInit
+0x145fa74 JNI_OGLESResize
+0x1444440 Display_SetCurrent
+0x14444c8 Display_RegisterSubsystems
+0x71b8f0 Camera_CacheScreenDiagonal
+0x105d7e0 Camera_ScreenToWorld
+0x1461558 BGOGLES2Renderer_SetScissor
+0x1444dc0 RenderState_Apply
+0x14445a8 RenderState_ctor
+0x14453e8 RenderState_ResetClipToDefault
+0x144541c SetDefaultViewport
+0x145eea4 JNI_pointerPressed
+0x13c9a70 App_PointerPressed
+
+# UI layout (2026-11-30, CODE-MAP "UI layout")
+0x13fb7f0 MenuElement_SetPosition
+0x129b9cc Menu_BuildFromLayout
+0x14096d0 Menu_LoadLayoutA
+0x14096e4 Menu_LoadLayoutB
+0x141c4ac Layout_BuildRoot
+0x140fd4c Layout_CanvasToScreen
+0x140d180 Layout_ParseGroupHeader
+0x140edec Layout_ParseSetDirective
+0x1414990 Layout_CreateRootGroup
+0x13fc224 MenuElement_RenderWalk
+0x10e52e8 FocusOnMenuItemAction_Execute
+0x10e5024 FocusOnMenuItemAction_Create
+0x8fbeb4 Store_SetWantedCategory
+0x1200318 RunScriptAction_Execute
+0xf78110 ScriptManager_Run
+0x106def8 Script_FindByName
+0x1265884 RunNamedScriptAfterPopup
