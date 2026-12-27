@@ -1,0 +1,7 @@
+# Build tools for Donut Stream, so nothing has to be installed on the host.
+FROM registry.fedoraproject.org/fedora:43
+RUN dnf -y install --setopt=install_weak_deps=False \
+    clang lld python3 python3-pip python3-pillow python3-certifi python3-capstone python3-pyelftools \
+    sdl2-compat-devel cairo-devel openal-soft-devel ffmpeg-free google-noto-sans-fonts mesa-libGL-devel mesa-libEGL-devel \
+    mesa-dri-drivers xorg-x11-server-Xvfb libstdc++-static zlib-ng-compat-devel \
+    gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu git-core which diffutils && dnf clean all
