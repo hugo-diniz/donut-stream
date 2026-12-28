@@ -22,6 +22,8 @@ bool SettingsPanelEvent(const void* sdl_event, int w, int h);
 void SettingsPanelDraw(int w, int h);
 // The Game Font setting changed: the host runs the game's font rebuild (once per call that returns true).
 bool SettingsPanelTakeFontChange();
+// The update button (Linux): the game is to close as after YES in its Quit Game question.
+bool SettingsPanelTakeQuit();
 // Test tooling: a left click at window pixels x, y, as if from the mouse.
 void SettingsPanelClick(int x, int y);
 // Test tooling: the row with this settings.ini key is used as a click on it would: a switch flips; a list takes

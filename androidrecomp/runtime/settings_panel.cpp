@@ -11,6 +11,7 @@
 #include "settings_panel.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -71,7 +72,7 @@ namespace {
 
 // ---- the settings ------------------------------------------------------------------------------------------------
 
-enum Kind { kToggle, kChoice };
+enum Kind { kToggle, kChoice, kButton };
 enum When { kNow, kNext, kQuiet };
 
 struct Choice {
@@ -140,7 +141,11 @@ struct Item {
 // The panel's tabs (Nick, 2026-12-13: "the F1 menu is getting crowded", then vertical tabs, no subtitles; mockup
 // docs\mockups\settings-vertical-tabs.png). Each section heading (an Item's group) belongs to one tab; rows are
 // listed tab by tab, section by section.
-constexpr const wchar_t* kTabs[] = {L"Look", L"Controls", L"Store", L"Gameplay", L"Sound", L"Sizes"};
+constexpr const wchar_t* kTabs[] = {L"Look", L"Controls", L"Store", L"Gameplay", L"Sound", L"Sizes"
+#if defined(__linux__)
+                                        , L"Updates"
+#endif
+};
 constexpr int kTabCount = static_cast<int>(sizeof(kTabs) / sizeof(kTabs[0]));
 struct Section {
   const wchar_t* heading;
@@ -150,7 +155,7 @@ constexpr Section kSections[] = {{L"TOWN", 0},           {L"ICONS", 0}, {L"TEXT"
                                  {L"ZOOM", 1},           {L"STORE", 2}, {L"LISTS", 3}, {L"DROPS", 3},
                                  {L"START", 3},
                                  {L"EVENTS", 4},
-                                 {L"TOWN SCREEN", 5}};
+                                 {L"TOWN SCREEN", 5},    {L"DONUT STREAM", 6}};
 
 // Rows other rows point at (depends, under). The static_asserts after the table keep them right when a row is added.
 constexpr int kRowIcons = 3, kRowMouse = 10, kRowNewStore = 16;
@@ -231,6 +236,15 @@ constexpr Item kItems[] = {
      kNow, false, -1, kHudSizes, 11, 5},
     {L"TOWN SCREEN", false, kChoice, "HudSizeTasks", "ARC_HUD_SIZE_TASKS", L"Task List",
      L"Smaller shows more tasks at once", kNow, false, -1, kHudSizes, 11, 5},
+#if defined(__linux__)
+    // Updates (Donut Stream, 2026-12-28). The launcher (linux/update.py) looks at GitHub and does what the buttons ask;
+    // the first row's words come from what it found (UpdateRow).
+    {L"DONUT STREAM", false, kButton, "UpdateNow", nullptr, L"Version", L"", kNow, false, -1, nullptr, 0, 0},
+    {L"DONUT STREAM", false, kToggle, "AutoUpdate", nullptr, L"Update Automatically",
+     L"Looks at GitHub at each start and installs a new version before the game", kNext, false, -1, nullptr, 0, 0},
+    {L"DONUT STREAM", false, kButton, "GitHubPage", nullptr, L"GitHub Page", L"github.com/hugo-diniz/donut-stream",
+     kNow, false, -1, nullptr, 0, 0},
+#endif
 };
 constexpr int kCount = static_cast<int>(sizeof(kItems) / sizeof(kItems[0]));
 static_assert(std::string_view(kItems[kRowIcons].key) == "ShrinkIndicatorsWithZoom");
@@ -307,10 +321,52 @@ bool IniValue(const std::vector<std::string>& lines, const char* key, std::strin
 float ClampOut(float v) { return std::clamp(v, kZoomOutLo, kZoomOutHi); }
 float ClampIn(float v) { return std::clamp(v, kZoomInLo, kZoomInHi); }
 
+// The version row: what is installed, what GitHub has, and so what its button does.
+struct UpdateState {
+  std::wstring label, sub, button;
+  bool newer = false, waiting = false;
+  bool operator==(const UpdateState& o) const { return label == o.label && sub == o.sub && button == o.button; }
+};
+UpdateState g_update;
+std::atomic<bool> g_quit{false};
+
+bool ReadUpdate() {  // true when it changed
+  const char *file = getenv("ARC_UPDATE_FILE"), *version = getenv("ARC_VERSION");
+  const std::string mine = version ? version : "";
+  std::string latest;
+  UpdateState u;
+  u.label = L"Version " + (mine.empty() ? std::wstring(L"unknown") : std::wstring(mine.begin(), mine.end()));
+  u.button = L"Check again";
+  auto number = [](const std::string& s) {
+    std::array<int, 4> n{};
+    sscanf(s.c_str(), "%d.%d.%d.%d", &n[0], &n[1], &n[2], &n[3]);
+    return n;
+  };
+  if (!file || !*file) {
+    u.sub = L"Started without the launcher: it cannot look for updates";
+  } else if (!IniValue(ReadLines(file), "Latest", &latest)) {
+    u.waiting = true;
+    u.sub = L"Looking at GitHub...";
+  } else if (latest.empty()) {
+    u.sub = L"GitHub could not be reached";
+  } else if (number(latest) > number(mine)) {
+    u.newer = true;
+    u.sub = L"Version " + std::wstring(latest.begin(), latest.end()) +
+            L" is available. The game saves and closes, updates in a few minutes and starts again.";
+    u.button = L"Update now";
+  } else {
+    u.sub = L"This is the newest version";
+  }
+  if (u == g_update) return false;
+  g_update = u;
+  return true;
+}
+
 void Load() {
   const auto lines = ReadLines(IniPath());
   for (int i = 0; i < kCount; ++i) {
     const Item& it = kItems[i];
+    if (it.kind == kButton) continue;
     std::string v;
     if (it.kind == kChoice) {
       int idx = it.def_choice;
@@ -492,6 +548,27 @@ void Switch(Gdiplus::Graphics& g, float x, float y, float w, float h, bool on, b
   g.FillEllipse(&knob, cx - r, y + h / 2 - r, 2 * r, 2 * r);
 }
 
+bool IsUpdate(int i) { return kItems[i].kind == kButton && !strcmp(kItems[i].key, "UpdateNow"); }
+const wchar_t* LabelOf(int i) { return IsUpdate(i) ? g_update.label.c_str() : kItems[i].label; }
+const wchar_t* SubOf(int i) { return IsUpdate(i) ? g_update.sub.c_str() : kItems[i].sub; }
+
+// A button's work is the launcher's: it reads the word from this file.
+void PressButton(int i) {
+  const char* file = getenv("ARC_UPDATE_REQUEST");
+  const char* word = !IsUpdate(i) ? "page" : g_update.newer ? "update" : "check";
+  if (!file || !*file || (IsUpdate(i) && g_update.waiting)) return;
+  const std::string part = std::string(file) + ".new";
+  FILE* f = fopen(part.c_str(), "wb");
+  if (!f) return;
+  fputs(word, f);
+  fclose(f);
+  if (!strcmp(word, "check")) remove(getenv("ARC_UPDATE_FILE"));
+  const bool asked = rename(part.c_str(), file) == 0;
+  fprintf(stderr, "[panel] %s: asked the launcher to %s%s\n", kItems[i].key, word, asked ? "" : " (failed)");
+  if (asked && !strcmp(word, "update")) g_quit = true;
+  ReadUpdate();
+}
+
 std::wstring Wide(const std::string& s) { return std::wstring(s.begin(), s.end()); }
 
 void RenderCard() {
@@ -542,10 +619,16 @@ void RenderCard() {
       if (it.under >= 0 && (i + 1 >= kCount || kItems[i + 1].under < 0)) y += 14;  // after the last of a set of sub rows
     } else {
       y += 42;
-      if (it.sub) y += text_h(it.sub, sub, inner - 80) + 4;
+      if (it.sub) y += text_h(SubOf(i), sub, inner - (it.kind == kButton ? 260 : 80)) + 4;
       y += 16;
     }
     gm.fy = 0;
+    if (it.kind == kButton) {
+      gm.bx1 = kCardW - kPad;
+      gm.bx0 = gm.bx1 - 190;
+      gm.by0 = gm.y0 + 10;
+      gm.by1 = gm.by0 + kBoxH;
+    }
     if (it.kind == kChoice) {
       gm.bx1 = kCardW - kPad;
       gm.bx0 = gm.bx1 - kBoxW;
@@ -649,14 +732,23 @@ void RenderCard() {
       Gdiplus::SolidBrush b_label(Fade(text, en)), b_sub(Fade(grey, en));
       const Gdiplus::Font& lf = it.compact ? item_small : item;
       const float ly = gm.y0 + (it.compact ? 8 : 6);
-      g.DrawString(it.label, -1, &lf, Gdiplus::PointF(kX0 - 2 + (it.under >= 0 ? 30 : 0), ly), &b_label);
+      g.DrawString(LabelOf(i), -1, &lf, Gdiplus::PointF(kX0 - 2 + (it.under >= 0 ? 30 : 0), ly), &b_label);
       if (it.when == kNext) {
         Gdiplus::RectF lb;
         g.MeasureString(it.label, -1, &lf, Gdiplus::PointF(0, 0), &lb);
         g.DrawString(L"next start", -1, &sub, Gdiplus::PointF(kX0 + lb.Width + 6, ly + 8), &b_sub);
       }
       if (it.sub && !it.compact)
-        g.DrawString(it.sub, -1, &sub, Gdiplus::RectF(kX0 - 1, ly + 42, inner - 80, 200), nullptr, &b_sub);
+        g.DrawString(SubOf(i), -1, &sub, Gdiplus::RectF(kX0 - 1, ly + 42, inner - (it.kind == kButton ? 260 : 80), 200),
+                     nullptr, &b_sub);
+      if (it.kind == kButton) {
+        const bool strong = IsUpdate(i) && g_update.newer;
+        Gdiplus::SolidBrush ink(strong ? C(26, 22, 8) : text);
+        FillRound(g, strong ? accent : C(44, 50, 62), gm.bx0, gm.by0, gm.bx1 - gm.bx0, gm.by1 - gm.by0, 12);
+        g.DrawString(IsUpdate(i) ? g_update.button.c_str() : L"Open", -1, &sub,
+                     Gdiplus::RectF(gm.bx0, gm.by0, gm.bx1 - gm.bx0, gm.by1 - gm.by0), &centre, &ink);
+        continue;
+      }
       if (it.kind == kToggle) {
         const float tw = it.compact ? 44.f : 52.f, th = it.compact ? 24.f : 28.f;
         Switch(g, kCardW - kPad - tw, ly + 7, tw, th, g_value[i] != 0, en);
@@ -854,7 +946,9 @@ void Activate(const Hit& h) {
       SetZoomField(f, g_zoom[f] + (p == 0 ? -0.05f : 0.05f));
     }
   } else if (h.row >= 0 && Enabled(h.row)) {
-    if (kItems[h.row].kind == kChoice) {
+    if (kItems[h.row].kind == kButton) {
+      PressButton(h.row);
+    } else if (kItems[h.row].kind == kChoice) {
       g_list = h.row;
       g_hover_item = -1;
     } else {
@@ -944,6 +1038,7 @@ bool SettingsPanelOpen() { return g_open.load(); }
 
 void SettingsPanelToggle() {
   if (!g_loaded) Load();
+  ReadUpdate();
   if (g_open.load()) CommitEdit();
   const bool now = !g_open.load();
   g_open = now;
@@ -957,6 +1052,7 @@ void SettingsPanelToggle() {
 }
 
 bool SettingsPanelTakeFontChange() { return g_font_change.exchange(false); }
+bool SettingsPanelTakeQuit() { return g_quit.exchange(false); }
 
 bool SaveSetting(const char* key, const char* env, const char* value) {
   if (!key || !env || !value) return false;
@@ -1154,6 +1250,7 @@ void SettingsPanelDraw(int w, int h) {
     gl.TexImage2D(kTexture2D, 0, kRgba8, tw, th, 0, kBgra, kUnsignedByte, px);
   };
 
+  if (g_frames % 60 == 0 && ReadUpdate()) g_card_dirty = true;
   bool compose = false;
   if (w != g_w || h != g_h) {
     g_w = w;
@@ -1226,6 +1323,7 @@ void SettingsPanelToggle() {}
 bool SettingsPanelEvent(const void*, int, int) { return false; }
 void SettingsPanelDraw(int, int) {}
 bool SettingsPanelTakeFontChange() { return false; }
+bool SettingsPanelTakeQuit() { return false; }
 void SettingsPanelClick(int, int) {}
 bool SettingsPanelRow(const char*, const char*) { return false; }
 bool SaveSetting(const char*, const char* env, const char* value) {
