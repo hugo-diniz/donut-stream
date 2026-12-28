@@ -58,7 +58,8 @@ NO_WINTER = False
 CENSUS_BUTTON = False
 # Raised when the script mods themselves change, so an overlay built by an older version is built again once (play.ps1
 # compares it with the number in the overlay's mods_version.txt). 2 (2026-12-17): the HUD groups for the sizes.
-MODS_VERSION = 2
+# 3 (2026-12-28, Donut Stream): the quit button.
+MODS_VERSION = 3
 
 # The bar (Nick's mockup, 2026-12-03): under the daily missions button at the top right (menu 25, 88 canvas units
 # wide: 132 px at the 1.5 px per unit of 2560x1440, run zb1) and exactly as wide, three buttons in a row; anchored
@@ -66,6 +67,7 @@ MODS_VERSION = 2
 # (116, 12, 248, 56). The art keeps its 3:1 shape, scaled by the game to the layer.
 BAR = (871, 91, 959, 120)
 BAR_ANCHOR = (956, 0, 960, 4)
+QUIT = (834, 863)  # the quit button (tools\\make_mod_art.py quit_button), as high as the bar and left of it
 ZOOM_BAR = """\tStartGroup "ZoomBarGroup c"
 \tStdLayer "set canvas screen", {0,0,0,0}
 \tStdLayer "set anchor position 1 0", {0,0,0,0}
@@ -81,6 +83,10 @@ ZOOM_BAR = """\tStartGroup "ZoomBarGroup c"
 \tEndGroup
 \tStartGroup "ZoomMaxButton b"
 \t\tStdLayer "set area", {XB,Y0,X1,Y1}
+\tEndGroup
+\tStdLayer "QuitButtonImage g align c c", {QX0,Y0,QX1,Y1}
+\tStartGroup "QuitButton b"
+\t\tStdLayer "set area", {QX0,Y0,QX1,Y1}
 \tEndGroup
 \tEndGroup
 """
@@ -374,6 +380,7 @@ def zoom_bar_block():
     x0, y0, x1, y1 = BAR
     third = (x1 - x0) // 3
     vals = {"X0": x0, "Y0": y0, "X1": x1, "Y1": y1, "XA": x0 + third, "XB": x0 + 2 * third,
+            "QX0": QUIT[0], "QX1": QUIT[1],
             "AX0": BAR_ANCHOR[0], "AY0": BAR_ANCHOR[1], "AX1": BAR_ANCHOR[2], "AY1": BAR_ANCHOR[3]}
     text = ZOOM_BAR
     for k in sorted(vals, key=len, reverse=True):
@@ -464,7 +471,8 @@ def write_pictures():
     """mods\\art\\pictures: the port's own pictures as a package of their own (0 the index, 1 the archive), which the
     port opens beside the game's packages (androidrecomp\\mods\\pictures.cpp). Made only from mods\\art, so it is
     committed. The dates are fixed: the same art gives the same bytes."""
-    files = {"mod_zoombar.rgb": png_to_rgb(os.path.join(ART, "zoombar.png"))}
+    files = {"mod_zoombar.rgb": png_to_rgb(os.path.join(ART, "zoombar.png")),
+             "mod_quit.rgb": png_to_rgb(os.path.join(ART, "quit.png"))}
     files.update(store_icon_files())
     files["mod_ico_sortfilter.rgb"] = png_to_rgb(os.path.join(ART, "store_button_sortfilter.png"), premultiply=True)
     files.update(bar_piece_files())

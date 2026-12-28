@@ -67,6 +67,20 @@ def zoombar():
     return im.resize((m4(UNITS_W * SCALE), m4(UNITS_H * SCALE)), Image.LANCZOS)
 
 
+def quit_button():
+    """The quit button beside the zoom bar (Donut Stream, 2026-12-28): the bar's own panel, square, with a power sign."""
+    S = round(UNITS_H * SCALE * SS)
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, S - 1, S - 1], radius=S * 10 / 44, fill=PANEL)
+    c, r, w = S / 2, S * 0.27, round(S * 0.095)
+    cy = c + S * 0.03
+    d.arc([c - r, cy - r, c + r, cy + r], -52, 232, fill=YELLOW, width=w)
+    d.rounded_rectangle([c - w / 2, cy - r * 1.25, c + w / 2, cy - r * 0.05], radius=w / 2, fill=YELLOW)
+    m4 = int(-(-UNITS_H * SCALE // 4) * 4)
+    return im.resize((m4, m4), Image.LANCZOS)
+
+
 # The store's sort and filter bar (2026-12-08, Nick: the chips' outlines "look low res and jagged" when built from
 # flat rectangles, "and do the same for the constructed parts of the dropdown sorting control"): the round parts as
 # smooth white pictures, which the port colours (a picture's colour multiplies it, as the game greys a locked card's
@@ -193,6 +207,7 @@ def main():
     path = os.path.join(OUT, "zoombar.png")
     zoombar().save(path)
     print(f"wrote {path}")
+    quit_button().save(os.path.join(OUT, "quit.png"))
     for name, im in {**bar_pieces(), **job_pieces()}.items():
         p = os.path.join(OUT, name + ".png")
         im.save(p)
