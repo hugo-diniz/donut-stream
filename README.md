@@ -4,7 +4,15 @@
 
 Donut Stream is a Linux port of [Untapped](https://github.com/akajimmy/tsto-untapped), akajimmy's Windows port, and keeps its mouse control, zoom, store, job lists and F1 settings. What those do is described, with pictures, in [Untapped's README](README-windows.md).
 
-**State of the port: experimental.** The loader, graphics, sound, network, threads, video, F1 panel, installer and launcher have been tested with a small ARM64 stand-in program (`linux/test`). The real game has not been run on Linux yet.
+![A town in the game, on Linux](docs/images/donut-stream-town.jpg)
+
+**State of the port: it runs, and it is young.** Version 4.70.5 (Project Springfield's APK) installs, downloads its content, starts a town online and plays its videos on Fedora 45 with KDE on Wayland, at 2560x1440 on an integrated Radeon Vega 11. With the graphics work listed under *Coming next*, a town like the one above runs at 115 to 140 pictures a second there. Only the start of the game has been played so far. EA's 4.69.5 and offline play have only been tested with the stand-in program in `linux/test`.
+
+|![The title screen](docs/images/donut-stream-title.jpg)|![The same town, zoomed out](docs/images/donut-stream-zoomed-out.jpg)|
+|-|-|
+|The title screen, 2560x1440|The same town, zoomed out|
+|![The servers, before the game](docs/images/donut-stream-launcher.png)|![The settings, F1 in the game](docs/images/donut-stream-settings.jpg)|
+|The servers, before the game (coming next)|The settings, F1 in the game|
 
 ## Features
 
@@ -20,13 +28,21 @@ Donut Stream is a Linux port of [Untapped](https://github.com/akajimmy/tsto-unta
 
 **Added for Linux**
 
-* Native window on Wayland and X11, sound through OpenAL Soft, videos through ffmpeg, KDE or GNOME dialogs.
 * An installer that builds in a container, without administrator rights once Podman or Docker is there.
+* Native window on Wayland and X11, sound through OpenAL Soft, videos through ffmpeg, KDE or GNOME dialogs.
 * Automatic backups of offline towns, before and after each session in which they changed, and a command to restore one.
 * A check that says what is missing on your computer.
 * A copy of the game's log to share, without sign-in tokens, account ids and your folder's name.
 * Optional GameMode and MangoHud.
 * Backup, check and log in the right-click menu of the game's menu entry.
+
+**Coming next** (working here, being tested, not in this repository yet)
+
+* A window before the game with the servers: which one answers, which one you play on, and your own servers to add, change or remove. A picture of yours can be its background.
+* A picture made for large screens: the whole screen at its own resolution, drawn finer than that when the graphics card has time left (*Smooth Edges: Auto*), and sharpened (*Sharpen Picture*).
+* A quit button beside the zoom buttons. Clicks no longer end in the question whether to quit.
+* Graphics calls on a thread of their own, and a build for your exact processor.
+* An installer that asks a few questions, in English or French, finds the APK in your downloads, offers to install what is missing, and builds in a container.
 
 ## What you need
 
@@ -56,7 +72,9 @@ The game goes into `~/.local/share/donut-stream`; name another folder after the 
 
 ## Playing
 
-Start **Donut Stream** from your desktop's menu, or `~/.local/share/donut-stream/donut-stream`. F1 opens the settings, F11 switches fullscreen; the other controls are in [Untapped's README](README-windows.md#playing).
+Start **Donut Stream** from your desktop's menu, or `~/.local/share/donut-stream/donut-stream`.
+
+F1 opens the settings, F11 switches fullscreen; the other controls are in [Untapped's README](README-windows.md#playing).
 
 `donut-stream --profiles` lists the servers, `--use NAME` changes the one you play on, and `--dry-run` prints the settings without starting anything.
 
@@ -77,7 +95,7 @@ Backups are in `app/town-backups`. They cover towns on this computer only: a tow
 
 ## Differences from the Windows version
 
-* Graphics calls run on the game's own thread, not on a separate one, so big towns may be slower.
+* Graphics calls run on the game's own thread for now, so big towns may be slower.
 * The window's proportions are not locked while you resize it.
 * There is no setup window or separate settings program: the installer and launcher are scripts. In the game, F1 works as on Windows.
 
@@ -107,4 +125,4 @@ podman run --rm --security-opt label=disable -v "$PWD":/src donut-stream-build p
 
 The Linux port was written with AI coding tools.
 
-The code is under the [MIT licence](LICENSE). This is an unofficial fan project, not made, endorsed or supported by any of the people above, Project Springfield, Electronic Arts, Disney or Fox. *The Simpsons: Tapped Out* and The Simpsons belong to their owners. No game code, pictures, sounds or other game content is included.
+The code is under the [MIT licence](LICENSE). This is an unofficial fan project, not made, endorsed or supported by any of the people above, Project Springfield, Electronic Arts, Disney or Fox. *The Simpsons: Tapped Out* and The Simpsons belong to their owners. Apart from the screenshots, no game code, pictures, sounds or other game content is included.
