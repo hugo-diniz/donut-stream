@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" role="img" aria-label="Donut Stream: Tapped Out, native on Linux">
+<defs><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1c6fd6"/><stop offset="1" stop-color="#0a1c5c"/></linearGradient><clipPath id="c"><rect width="1280" height="320" rx="24"/></clipPath></defs><g clip-path="url(#c)"><rect width="1280" height="320" fill="url(#s)"/>
+<path d="M288 118 C 480 48, 760 208, 1300 88" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26" stroke-linecap="round"/>
+<path d="M288 160 C 480 90, 760 250, 1300 130" fill="none" stroke="#fa8fb8" stroke-opacity="0.22" stroke-width="34" stroke-linecap="round"/>
+<path d="M288 206 C 480 136, 760 296, 1300 176" fill="none" stroke="#ffcf20" stroke-opacity="0.14" stroke-width="24" stroke-linecap="round"/>
+<rect x="0" y="285" width="65" height="35" fill="#071445" fill-opacity=".75"/>
+<rect x="10" y="299" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="70" y="271" width="41" height="49" fill="#071445" fill-opacity=".75"/>
+<rect x="98" y="285" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="116" y="267" width="41" height="53" fill="#071445" fill-opacity=".75"/>
+<rect x="126" y="281" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="144" y="281" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<path d="M162 320 V258 l23.0 -11 l23.0 0 V320 Z" fill="#071445" fill-opacity=".75"/>
+<rect x="190" y="272" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="208" y="258" width="41" height="62" fill="#071445" fill-opacity=".75"/>
+<rect x="218" y="272" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="236" y="272" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="254" y="276" width="53" height="44" fill="#071445" fill-opacity=".75"/>
+<rect x="264" y="290" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="282" y="290" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="312" y="288" width="53" height="32" fill="#071445" fill-opacity=".75"/>
+<rect x="340" y="302" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<path d="M370 320 V258 l23.0 -11 l23.0 0 V320 Z" fill="#071445" fill-opacity=".75"/>
+<rect x="380" y="272" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="398" y="272" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="416" y="265" width="65" height="55" fill="#071445" fill-opacity=".75"/>
+<rect x="426" y="279" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="444" y="279" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="486" y="250" width="53" height="70" fill="#071445" fill-opacity=".75"/>
+<rect x="496" y="264" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="514" y="264" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="544" y="273" width="79" height="47" fill="#071445" fill-opacity=".75"/>
+<rect x="554" y="287" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="628" y="262" width="41" height="58" fill="#071445" fill-opacity=".75"/>
+<rect x="656" y="276" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<path d="M674 320 V268 l42.0 -18 l42.0 0 V320 Z" fill="#071445" fill-opacity=".75"/>
+<rect x="684" y="282" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="702" y="282" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="758" y="273" width="65" height="47" fill="#071445" fill-opacity=".75"/>
+<rect x="768" y="287" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="786" y="287" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="828" y="290" width="79" height="30" fill="#071445" fill-opacity=".75"/>
+<rect x="856" y="304" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="912" y="291" width="41" height="29" fill="#071445" fill-opacity=".75"/>
+<rect x="922" y="305" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="940" y="305" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="958" y="276" width="79" height="44" fill="#071445" fill-opacity=".75"/>
+<rect x="986" y="290" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<path d="M1042 320 V272 l42.0 -9 l42.0 0 V320 Z" fill="#071445" fill-opacity=".75"/>
+<rect x="1052" y="286" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="1070" y="286" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<rect x="1126" y="286" width="65" height="34" fill="#071445" fill-opacity=".75"/>
+<rect x="1136" y="300" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<path d="M1196 320 V289 l42.0 -14 l42.0 0 V320 Z" fill="#071445" fill-opacity=".75"/>
+<rect x="1206" y="303" width="8" height="10" fill="#ffcf20" fill-opacity=".8"/>
+<circle cx="190" cy="157" r="72" fill="none" stroke="#c98a48" stroke-width="62"/>
+<path fill-rule="evenodd" fill="#fa8fb8" d="M291.0 152.0 L293.1 162.8 L292.7 173.8 L289.1 184.2 L283.0 193.4 L275.7 201.5 L268.6 209.1 L262.3 217.1 L256.5 225.8 L250.1 234.7 L242.2 242.5 L232.7 247.8 L221.9 250.3 L210.9 250.4 L200.2 249.5 L190.0 249.0 L179.8 249.5 L169.1 250.4 L158.1 250.3 L147.3 247.8 L137.8 242.5 L129.9 234.7 L123.5 225.8 L117.7 217.1 L111.4 209.1 L104.3 201.5 L97.0 193.4 L90.9 184.2 L87.3 173.8 L86.9 162.8 L89.0 152.0 L92.2 141.7 L95.1 131.8 L97.0 121.8 L98.5 111.3 L100.8 100.5 L105.2 90.4 L112.2 82.0 L121.3 75.7 L131.4 71.3 L141.2 67.5 L150.5 63.3 L159.5 58.2 L168.9 52.8 L179.1 48.6 L190.0 47.0 L200.9 48.6 L211.1 52.8 L220.5 58.2 L229.5 63.3 L238.8 67.5 L248.6 71.3 L258.7 75.7 L267.8 82.0 L274.8 90.4 L279.2 100.5 L281.5 111.3 L283.0 121.8 L284.9 131.8 L287.8 141.7 Z M234 152 a44 44 0 1 0 -88 0 a44 44 0 1 0 88 0 Z"/>
+<rect x="268.9" y="154.2" width="14" height="4.6" rx="2.3" fill="#7fe08a" transform="rotate(50 275.9 156.4)"/>
+<rect x="264.6" y="176.8" width="14" height="4.6" rx="2.3" fill="#ffcf20" transform="rotate(159 271.6 179.0)"/>
+<rect x="235.8" y="173.8" width="14" height="4.6" rx="2.3" fill="#ffcf20" transform="rotate(27 242.8 176.0)"/>
+<rect x="251.6" y="201.6" width="14" height="4.6" rx="2.3" fill="#4fb3ff" transform="rotate(33 258.6 203.8)"/>
+<rect x="228.5" y="205.6" width="14" height="4.6" rx="2.3" fill="#ff5d5d" transform="rotate(96 235.5 207.8)"/>
+<rect x="203.0" y="204.2" width="14" height="4.6" rx="2.3" fill="#ff5d5d" transform="rotate(124 210.0 206.4)"/>
+<rect x="187.2" y="235.7" width="14" height="4.6" rx="2.3" fill="#ffffff" transform="rotate(122 194.2 237.9)"/>
+<rect x="173.2" y="235.2" width="14" height="4.6" rx="2.3" fill="#7fe08a" transform="rotate(144 180.2 237.4)"/>
+<rect x="158.6" y="217.5" width="14" height="4.6" rx="2.3" fill="#7fe08a" transform="rotate(19 165.6 219.7)"/>
+<rect x="153.5" y="199.7" width="14" height="4.6" rx="2.3" fill="#7fe08a" transform="rotate(177 160.5 201.9)"/>
+<rect x="131.8" y="200.4" width="14" height="4.6" rx="2.3" fill="#ffffff" transform="rotate(108 138.8 202.6)"/>
+<rect x="134.0" y="180.8" width="14" height="4.6" rx="2.3" fill="#4fb3ff" transform="rotate(97 141.0 183.0)"/>
+<rect x="126.4" y="162.7" width="14" height="4.6" rx="2.3" fill="#ff5d5d" transform="rotate(157 133.4 164.9)"/>
+<rect x="97.0" y="151.5" width="14" height="4.6" rx="2.3" fill="#4fb3ff" transform="rotate(45 104.0 153.7)"/>
+<rect x="113.4" y="131.4" width="14" height="4.6" rx="2.3" fill="#7fe08a" transform="rotate(22 120.4 133.6)"/>
+<rect x="122.1" y="111.4" width="14" height="4.6" rx="2.3" fill="#4fb3ff" transform="rotate(86 129.1 113.6)"/>
+<rect x="137.1" y="114.3" width="14" height="4.6" rx="2.3" fill="#4fb3ff" transform="rotate(135 144.1 116.5)"/>
+<rect x="133.9" y="79.2" width="14" height="4.6" rx="2.3" fill="#ffffff" transform="rotate(29 140.9 81.4)"/>
+<rect x="148.7" y="70.9" width="14" height="4.6" rx="2.3" fill="#ff5d5d" transform="rotate(65 155.7 73.1)"/>
+<rect x="178.3" y="63.9" width="14" height="4.6" rx="2.3" fill="#ffffff" transform="rotate(54 185.3 66.1)"/>
+<rect x="193.9" y="78.6" width="14" height="4.6" rx="2.3" fill="#ffcf20" transform="rotate(93 200.9 80.8)"/>
+<rect x="202.3" y="95.1" width="14" height="4.6" rx="2.3" fill="#ff5d5d" transform="rotate(96 209.3 97.3)"/>
+<rect x="214.6" y="101.2" width="14" height="4.6" rx="2.3" fill="#ffcf20" transform="rotate(110 221.6 103.4)"/>
+<rect x="239.2" y="104.8" width="14" height="4.6" rx="2.3" fill="#ffcf20" transform="rotate(133 246.2 107.0)"/>
+<rect x="245.1" y="113.3" width="14" height="4.6" rx="2.3" fill="#ffffff" transform="rotate(64 252.1 115.5)"/>
+<rect x="254.0" y="138.1" width="14" height="4.6" rx="2.3" fill="#ffcf20" transform="rotate(85 261.0 140.3)"/>
+<text x="352" y="152" font-family="Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-size="84" font-weight="700" fill="#ffffff">Donut Stream</text>
+<text x="356" y="202" font-family="Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-size="30" fill="#dbe6ff">Tapped Out, native on Linux. No Wine, no emulator.</text></g></svg>
