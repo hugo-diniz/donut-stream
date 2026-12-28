@@ -164,6 +164,8 @@ class Launcher(unittest.TestCase):
     def test_redact(self):
         for line, secret in (
                 ('Authorization: Bearer QVQxOjEuMDozLjA6NjA', "QVQxOjEuMDozLjA6NjA"),
+                ('Authorization: Bearer AT0:2.0:3.0:86400:fakeSECRETfake:12ab', "fakeSECRET"),
+                ('sent AT0:2.0:3.0:86400:fakeSECRETfake:12ab to it', "fakeSECRET"),
                 ('mh_auth_params: abcdefSECRET', "abcdefSECRET"), ('"userId": "1007012345678"', "1007012345678"),
                 ("<UserId>42424242</UserId>", "42424242"), ("GET /mh/games/bg_gameserver_plugin/protoland/38415220190123/",
                                                            "38415220190123"),
