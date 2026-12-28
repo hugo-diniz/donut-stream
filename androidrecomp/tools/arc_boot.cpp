@@ -10,6 +10,9 @@
 // first bad constructor tells you one thing per run; one that keeps going
 // tells you the shape of what is left.
 
+#if !defined(_WIN32)
+#include <malloc.h>
+#endif
 #include <setjmp.h>
 #include <signal.h>
 #include <algorithm>
@@ -739,6 +742,19 @@ void QuitYesOnErrorOverride(Arm64Ctx* c, uint64_t target) {
   arc_call_original(c, target);
   fprintf(stderr, "[quit] YES in the Quit Game dialog of an error screen (0x9d2a1c): leaving\n");
   g_quit_requested = true;
+}
+
+// The question itself (0x9dc24c). A click beside what is open sends Back to close it, and whatever Back does not close
+// (a banner of the tutorial, a dialog that is closing already) made the game ask to quit instead. After a click it is
+// answered No at once by the game's own handler (0x9dc39c), before it is drawn; without an answer the bars around the
+// town stayed away. Escape and the quit button ask as ever (Donut Stream, 2026-12-28).
+std::atomic<int64_t> g_no_quit_until{0};  // ms since the start
+void QuitAskOverride(Arm64Ctx* c, uint64_t target) {
+  arc_call_original(c, target);
+  if (arc::ShimMsSinceLaunch() < g_no_quit_until.load()) {
+    fprintf(stderr, "[quit] the game asked because of a click: answered No\n");
+    arc_dispatch(c, target - 0x9dc24c + 0x9dc39c);
+  }
 }
 
 // The game's own HTTPS traffic, summarised (local, 2026-12-01; ARC_TLS_TRACE=1). The town download and the other
@@ -1597,6 +1613,20 @@ void WaitForGuestThread(HANDLE th) {
 }
 #endif
 
+#if !defined(_WIN32)
+void NoteHostFault(const arc::HostFault& f, unsigned long* code) {
+  *code = static_cast<unsigned long>(f.signal);
+  g_fault_kind = f.kind;
+  g_fault_address = f.address;
+  g_fault_has_address = *f.kind != 0;
+  g_fault_flags = g_fault_params = 0;
+  g_fault_raised_at = g_fault_pc = f.pc;
+  g_fault_had_context = f.pc != 0;
+  g_host_frame_count = f.frame_count;
+  memcpy(g_host_frames, f.frames, sizeof g_host_frames);
+}
+#endif
+
 int CallGuarded(Arm64Ctx* c, uint64_t target, unsigned long* code) {
 #if defined(_WIN32)
   g_fault_address = 0;
@@ -1622,15 +1652,7 @@ int CallGuarded(Arm64Ctx* c, uint64_t target, unsigned long* code) {
     fprintf(stderr, "a C++ exception with no handler: %s\n", e.what());
     f.signal = SIGABRT;
   }
-  *code = static_cast<unsigned long>(f.signal);
-  g_fault_kind = f.kind;
-  g_fault_address = f.address;
-  g_fault_has_address = *f.kind != 0;
-  g_fault_flags = g_fault_params = 0;
-  g_fault_raised_at = g_fault_pc = f.pc;
-  g_fault_had_context = f.pc != 0;
-  g_host_frame_count = f.frame_count;
-  memcpy(g_host_frames, f.frames, sizeof g_host_frames);
+  NoteHostFault(f, code);
   return 2;
 #endif
 }
@@ -1795,11 +1817,17 @@ std::string FaultWhat(unsigned long code) {
   _exit(2);
 }
 
-#if defined(_WIN32)
 // A fault on the GL thread (2026-12-18; gl_queue.h GlQueueOnFault): the same report as for a call into the game, as far
 // as it applies, and the same exit. The other threads are left as they are; the exit does not need them.
 unsigned long g_gl_fault_code = 0;
+#if defined(_WIN32)
 int GlFaultFilter(void* ep) { return FaultFilter(static_cast<EXCEPTION_POINTERS*>(ep), &g_gl_fault_code); }
+#else
+int GlFaultFilter(void* fault) {
+  NoteHostFault(*static_cast<const arc::HostFault*>(fault), &g_gl_fault_code);
+  return 1;
+}
+#endif
 void GlFaultThen() {
   const std::string where = HostSymbol(g_fault_pc);
   printf("\nthe graphics thread faulted%s%s\n", where.empty() ? "" : " in ", where.c_str());
@@ -1808,7 +1836,6 @@ void GlFaultThen() {
   fflush(stdout);
   ExitAfterFault();
 }
-#endif
 
 }  // namespace
 
@@ -1880,6 +1907,12 @@ int main(int argc, char** argv) {
   setvbuf(stderr, nullptr, _IONBF, 0);
 #if defined(_WIN32)
   _set_invalid_parameter_handler(&OnInvalidParameter);
+#elif defined(__GLIBC__)
+  // glibc gives threads heaps of their own, up to eight for each processor, and hardly ever gives one back; the game's
+  // many download threads left gigabytes in them. Few heaps, and large blocks straight from and to the system.
+  mallopt(M_ARENA_MAX, 4);
+  mallopt(M_MMAP_THRESHOLD, 512 << 10);
+  mallopt(M_TRIM_THRESHOLD, 32 << 20);
 #endif
 
   const char* lib = nullptr;
@@ -2388,6 +2421,12 @@ int main(int argc, char** argv) {
     if (!w.started()) {
       g_gl_on_guest = want_window && !getenv("ARC_GL_HANDOVER");
       if (!w.Start(512u << 20)) g_gl_on_guest = false;
+      arc::GlQueueOnFault(&GlFaultFilter, &GlFaultThen);
+      if (g_gl_on_guest)
+        arc::GlQueueStart([&window] {
+          std::string err;
+          if (!window.MakeCurrent(&err)) fprintf(stderr, "[glq] no GL context: %s\n", err.c_str());
+        });
     }
     const auto t0 = std::chrono::steady_clock::now();
     if (w.started()) w.Run([&] { RunEntry(call); }, want_window ? &arc::Window::KeepAlive : nullptr);
@@ -2795,6 +2834,7 @@ int main(int argc, char** argv) {
     {
       const char* e = getenv("ARC_SCISSOR_FIX");
       if (!(e && *e == '0')) HostOverride(ctx.image_base, 0x1461558, ScissorOverride);
+      HostOverride(ctx.image_base, 0x9dc24c, QuitAskOverride);
       HostOverride(ctx.image_base, 0x9dc3fc, QuitYesOverride);
       HostOverride(ctx.image_base, 0x9d2a1c, QuitYesOnErrorOverride);
       // Stop here rather than run with a hook that cannot fire (exit code 3).
@@ -3622,6 +3662,7 @@ int main(int argc, char** argv) {
       struct MouseUi {
         uint64_t button = 0;  // the button held by the mouse, 0 when none
         uint64_t twin = 0;    // a second button of the same screen lying exactly under it, pressed with it
+        uint64_t quit = 0;    // the quit button beside the zoom buttons, held
         int down_x = 0, down_y = 0;
         bool drag = false;    // the click became a touch drag: pass the rest through until the button goes up
         bool store = false;   // the drag is the store's rows or scrollbar (mods::StoreDragStart): no touch
@@ -3716,6 +3757,7 @@ int main(int argc, char** argv) {
       // element's matrix, 0x13de0e4). Hits in a popup or other non-HUD menu win over the HUD's; within one menu
       // the last in drawing order wins. verbose logs every hit.
       struct UiBox { int menu; int id; float x0, y0, x1, y1; };
+      uint64_t last_hit_quit = 0;   // the quit button, when the last button_at was on it and no dialog lies over it
       int last_hit_menu = -1;       // the screen the last button_at hit is in
       bool last_hit_popup = false;  // the last button_at hit is in a non-HUD menu (popup, store): a drag may scroll it
       // Two buttons of one screen with the same box: the game's touch presses both (edit mode's monorail pieces, screen
@@ -3728,7 +3770,7 @@ int main(int argc, char** argv) {
         if (!mgr) return 0;
         struct Affine { float a, b, c, d, tx, ty; };
         struct Clip { float x0, y0, x1, y1; };  // window pixels; a scrolling list's own area (see below)
-        uint64_t best = 0, twin = 0;
+        uint64_t best = 0, twin = 0, quit = 0;
         bool best_popup = false;
         int visited = 0, best_menu = -1;
         float best_box[4] = {};
@@ -3750,6 +3792,13 @@ int main(int argc, char** argv) {
           const Affine W{P.a * L.a + P.b * L.c, P.a * L.b + P.b * L.d, P.c * L.a + P.d * L.c, P.c * L.b + P.d * L.d,
                          P.a * L.tx + P.b * L.ty + P.tx, P.c * L.tx + P.d * L.ty + P.ty};
           const uint32_t flags = static_cast<uint32_t>(ui_rd4(node + 0xb0));
+          // The quit button is found switched off too, as a step of the tutorial leaves every button but its own.
+          if ((menu_id == 2 || menu_id == 3 || menu_id == 24 || menu_id == 25) && !quit && px >= 0 && ui_rd8(node + 0x90)) {
+            const float w = static_cast<float>(ui_rd4(node + 0xb8)), h = static_cast<float>(ui_rd4(node + 0xbc));
+            const float x0 = std::min(W.tx, W.tx + W.a * w), x1 = std::max(W.tx, W.tx + W.a * w);
+            const float y0 = std::min(W.ty, W.ty + W.d * h), y1 = std::max(W.ty, W.ty + W.d * h);
+            if (px >= x0 && px <= x1 && py >= y0 && py <= y1 && x1 - x0 < 300 && mods::IsQuitButton(node)) quit = node;
+          }
           if ((flags & 0x24) == 0x24 && ui_rd8(node + 0x148)) {
             const float w = static_cast<float>(ui_rd4(node + 0xb8)), h = static_cast<float>(ui_rd4(node + 0xbc));
             float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
@@ -3847,6 +3896,7 @@ int main(int argc, char** argv) {
             if (cx * cx + cy * cy < best_d) { best_d = cx * cx + cy * cy; best = ib.button; twin = 0; }
           }
         }
+        last_hit_quit = best && best_popup ? 0 : quit;
         last_hit_popup = best && best_popup;
         last_hit_twin = twin;
         return best;
@@ -4370,7 +4420,14 @@ int main(int argc, char** argv) {
         if (q.kind == arc::Window::Pointer::Down) {
           mui = MouseUi{};
           fprintf(stderr, "[mouseui] frame %ld down %d,%d\n", frames, q.x, q.y);
+          // The quit button works whatever else is going on: a step of the tutorial ignores every button but its own.
+          button_at(q.x, q.y, false);
+          const uint64_t on_quit = last_hit_quit;
           int dialog = -1;
+          if (DialogBox open; on_quit && (!dialog_box(&open, false) || outside_dialog(q.x, q.y, &dialog))) {
+            mui.quit = on_quit;
+            return true;
+          }
           if (outside_dialog(q.x, q.y, &dialog)) {  // nothing under it is pressed; a drag still pans
             fprintf(stderr, "[mouseui] outside the open dialog (screen %d)\n", dialog);
             mui.miss = mui.away = true;
@@ -4403,6 +4460,14 @@ int main(int argc, char** argv) {
           }
           ui_guest(B + 0x13ff4c8, {b, static_cast<uint32_t>(q.x), static_cast<uint32_t>(q.y)});
           fprintf(stderr, "[mouseui] press button %#llx id %#x\n", static_cast<unsigned long long>(b), ui_rd4(b + 0x90));
+          return true;
+        }
+        if (mui.quit) {
+          if (q.kind == arc::Window::Pointer::Up) {
+            button_at(q.x, q.y, false);
+            if (last_hit_quit == mui.quit) mods::PressQuit();
+            mui.quit = 0;
+          }
           return true;
         }
         if (mui.store) {
@@ -4450,6 +4515,19 @@ int main(int argc, char** argv) {
             if (mui.away) {
               int dialog = -1;
               if (!outside_dialog(mui.down_x, mui.down_y, &dialog)) return true;  // it closed by itself meanwhile
+              // One Back for a dialog: while it closes it still counts as open, and a second quick click sent another
+              // Back, which reached the town and asked to quit (Donut Stream, 2026-12-28).
+              static int last_dialog = -1;
+              static long last_since = -1;
+              static std::chrono::steady_clock::time_point last_back;
+              const auto now = std::chrono::steady_clock::now();
+              const long since = static_cast<long>(menu_since[dialog]);
+              if (dialog == last_dialog && since == last_since && now - last_back < std::chrono::milliseconds(800)) {
+                fprintf(stderr, "[mouseui] frame %ld up: click outside, screen %d: it is closing already\n", frames, dialog);
+                return true;
+              }
+              last_dialog = dialog, last_since = since, last_back = now;
+              g_no_quit_until = arc::ShimMsSinceLaunch() + 1500;
               const bool ok = key_pressed && key_released && call(key_pressed, {4}) && call(key_released, {4});
               fprintf(stderr, "[mouseui] frame %ld up: click outside, screen %d: Back %s\n", frames, dialog, ok ? "sent" : "FAILED");
               if (!ok) alive = false;
@@ -6788,7 +6866,14 @@ int main(int argc, char** argv) {
             else if (video_flags & 2) game_action("back");
             continue;
           }
+          g_no_quit_until = 0;
           if (arc::ShimLoadCompleted()) game_action("back");
+        }
+        // The quit button beside the zoom buttons: the game's own question.
+        if (mods::TakeQuitPress() && alive && !video_on && arc::ShimLoadCompleted()) {
+          // (asked straight away: Back would close an open panel instead. 0x857634 is the game's own callback for it)
+          g_no_quit_until = 0;
+          if (!ui_guest(ctx.image_base + 0x857634, {})) alive = false;
         }
       }
       // Slow frames (local, 2026-11-30): every frame whose render call takes longer than ARC_SLOW_FRAME_MS
@@ -7043,6 +7128,7 @@ int main(int argc, char** argv) {
         }
       }
       if (frame_limit && frames >= frame_limit) break;
+      if (arc::SettingsPanelTakeQuit()) g_quit_requested = true;
       if (g_quit_requested) {
         printf("\nquit chosen in the game's Quit Game dialog\n");
         break;
