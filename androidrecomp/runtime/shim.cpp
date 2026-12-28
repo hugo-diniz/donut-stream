@@ -413,6 +413,54 @@ size_t GuardedSize(void* p) {
   return it == g_guarded.end() ? 0 : it->second;
 }
 
+// The quarantine described above (Donut Stream, 2026-12-28), ARC_QUARANTINE_MB=N: while the leak is on, a freed block
+// of 1 KB or more waits in a queue of N MB and is really freed when newer ones push it out. The first download of the
+// game's content happens before "Load Completed", and with everything kept the process grew by almost two bytes for
+// each byte downloaded: 4.8 GB after 2.2 of 3.9 GB. The objects the mount walk still points at are small and stay
+// kept for good, as before.
+struct Quarantine {
+  std::mutex mu;
+  std::deque<std::pair<void*, size_t>> blocks;
+  size_t held = 0;
+};
+std::atomic<long long> g_kept_small{0}, g_quarantined{0};
+size_t QuarantineLimit() {
+  static const size_t limit = [] {
+    const char* v = getenv("ARC_QUARANTINE_MB");
+    const long mb = v ? strtol(v, nullptr, 10) : 0;
+    return mb > 0 ? static_cast<size_t>(mb) << 20 : 0;
+  }();
+  return limit;
+}
+void KeepFreed(void* p, bool aligned) {
+#if defined(_WIN32)
+  (void)aligned, (void)p;  // an aligned block needs another free there: kept, as before
+#else
+  (void)aligned;
+  const size_t limit = QuarantineLimit();
+  if (!limit) return;
+  const size_t n = malloc_usable_size(p);
+  if (n < 1024) {
+    g_kept_small.fetch_add(static_cast<long long>(n), std::memory_order_relaxed);
+    return;
+  }
+  static Quarantine& q = *new Quarantine;  // never destroyed: threads still free while the process ends
+  std::vector<void*> out;
+  {
+    std::lock_guard<std::mutex> lock(q.mu);
+    q.blocks.emplace_back(p, n);
+    q.held += n;
+    while (q.held > limit) {
+      out.push_back(q.blocks.front().first);
+      q.held -= q.blocks.front().second;
+      q.blocks.pop_front();
+    }
+  }
+  g_quarantined.fetch_add(static_cast<long long>(n), std::memory_order_relaxed);
+  for (void* old : out) free(old);
+#endif
+}
+
 void ArcFree(void* p) {
   if (!p) return;
   CheckFreeWatch(p);
@@ -430,12 +478,15 @@ void ArcFree(void* p) {
 #else
       free(p);
 #endif
+    } else {
+      KeepFreed(p, true);
     }
     return;
   }
   const bool stats = MemStats();
   if (state == 1) {
     if (stats) g_leaked_bytes.fetch_add(static_cast<long long>(BlockSize(p)), std::memory_order_relaxed);
+    KeepFreed(p, false);
     return;
   }
   if (stats) {
@@ -1092,7 +1143,8 @@ void ShimStopLeaking() {
   // whatever the walk left dangling, and handing them back now is the exact
   // hazard the knob existed to avoid. Only frees from here on are honoured.
   if (g_leak_state.exchange(0, std::memory_order_relaxed) == 1)
-    fprintf(stderr, "[shim] recycling freed memory from now on\n");
+    fprintf(stderr, "[shim] recycling freed memory from now on (%lld MB went through the quarantine, %lld MB in small "
+                    "blocks stays kept)\n", g_quarantined.load() >> 20, g_kept_small.load() >> 20);
 }
 
 uint64_t ShimOverride(const char* name) {

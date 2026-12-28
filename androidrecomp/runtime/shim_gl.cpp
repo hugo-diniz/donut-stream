@@ -28,6 +28,7 @@
 #include "arm64_context.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <map>
 #include <mutex>
 #include "gl_queue.h"
@@ -1069,6 +1070,56 @@ bool VertexStateOk(bool indexed, GLint first, GLsizei count, GLenum type, const 
   return true;
 }
 
+float TargetScale();
+
+// The menus' panels are small pictures for the corners against plain rectangles, all from one large texture where the
+// pixel beside a corner is empty. Drawn pixel for pixel nothing of it shows; into a finer target (Smooth Edges) the
+// outermost samples lie between the picture's last pixel and that empty one, and a pale line stood at every joint
+// (Donut Stream, 2026-12-28). Such a quad is read from a little further inside, so the outermost samples fall on the
+// middle of the last pixel. These quads are as many units wide as their picture has pixels.
+bool DrawInset(GLenum mode, GLsizei count, GLenum type, const void* indices,
+               void (*real)(GLenum, GLsizei, GLenum, const void*)) {
+  const float scale = TargetScale();
+  if (scale <= 1.01f || mode != 4 /* TRIANGLES */ || count != 6 || type != 0x1403 || !real || g_bound_element || !indices)
+    return false;
+  for (int i = 0; i < 6; ++i)
+    if (static_cast<const uint16_t*>(indices)[i] > 3) return false;
+  // The game's attributes are places, then picture coordinates; others may be left enabled.
+  const int place = 0, coord = 1;
+  for (int i = place; i <= coord; ++i) {
+    const ClientAttrib& a = g_attr[i];
+    const bool fits = a.enabled && !a.buffer && a.ptr && a.type == 0x1406 /* FLOAT */ && a.stride >= 20 &&
+                      a.size == (i == place ? 3 : 2);
+    if (!fits) return false;
+  }
+  float at[4][2], uv[4][2], lo[2], hi[2], from[2], to[2];
+  for (int v = 0; v < 4; ++v) {
+    memcpy(at[v], static_cast<const char*>(g_attr[place].ptr) + v * g_attr[place].stride, 8);
+    memcpy(uv[v], static_cast<const char*>(g_attr[coord].ptr) + v * g_attr[coord].stride, 8);
+    for (int k = 0; k < 2; ++k) {
+      lo[k] = v ? std::min(lo[k], at[v][k]) : at[v][k], hi[k] = v ? std::max(hi[k], at[v][k]) : at[v][k];
+      from[k] = v ? std::min(from[k], uv[v][k]) : uv[v][k], to[k] = v ? std::max(to[k], uv[v][k]) : uv[v][k];
+    }
+  }
+  const float inside = 0.5f - 0.5f / scale;  // in pixels of the picture
+  for (int k = 0; k < 2; ++k) {
+    const float size = hi[k] - lo[k];
+    if (!(size >= 4.0f && size <= 512.0f)) return false;
+    const float middle = (from[k] + to[k]) / 2, keep = 1.0f - 2.0f * inside / size;
+    for (int v = 0; v < 4; ++v) uv[v][k] = middle + (uv[v][k] - middle) * keep;
+  }
+  static auto set = reinterpret_cast<void (*)(GLuint, GLint, GLenum, unsigned char, GLsizei, const void*)>(
+      Real("glVertexAttribPointer"));
+  if (!set) return false;
+  if (g_bound_array) RealBindBuffer()(0x8892, 0);
+  set(static_cast<GLuint>(coord), 2, 0x1406, 0, 8, uv);
+  real(mode, count, type, indices);
+  const ClientAttrib& a = g_attr[coord];
+  set(static_cast<GLuint>(coord), a.size, a.type, a.norm, a.stride, a.ptr);
+  if (g_bound_array) RealBindBuffer()(0x8892, g_bound_array);
+  return true;
+}
+
 void DrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices) {
   if (!VertexStateOk(true, 0, count, type, indices)) return;
   struct OffRestore { ~OffRestore() { RestoreOffForDraw(); } } off_restore;
@@ -1091,7 +1142,7 @@ void DrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices) 
   if (checks > 0) --checks;
   else left = 0;
   if (left > 0 && get_error) while (get_error()) {}
-  if (!DrawStreamed(mode, count, type, indices, real))
+  if (!DrawStreamed(mode, count, type, indices, real) && !DrawInset(mode, count, type, indices, real))
     if (real) real(mode, count, type, indices);
   if (left <= 0) return;
   const GLenum e = get_error ? get_error() : 0;
@@ -1683,13 +1734,228 @@ const TargetGl& TargetFns() {
 
 constexpr GLenum kFramebuffer = 0x8D40, kReadFramebuffer = 0x8CA8, kDrawFramebuffer = 0x8CA9;
 
+// ARC_RENDER_SCALE=auto (Donut Stream, 2026-12-28): the finest picture this computer draws in time. The graphics
+// processor's own clock times each frame (GL_TIME_ELAPSED, read some frames later, so nothing waits for it). What a
+// frame costs goes with its number of pixels, which tells whether another scale would fit the budget. Down after a
+// second of late frames, up only with room for it and after a few seconds. A processor with little to do runs slowly and
+// makes a frame look dearer than it is, so up is tried early; a scale that turned out too dear is left alone for two
+// minutes, so it settles instead of swinging.
+struct AutoScale {
+  static constexpr float kSteps[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  static constexpr double kBudgetMs = 11.0, kRoomMs = 10.0;  // about 90 and 100 frames a second
+  static constexpr int kQueries = 6, kWindow = 60;
+  void (*Gen)(GLsizei, GLuint*) = nullptr;
+  void (*Begin)(GLenum, GLuint) = nullptr;
+  void (*End)(GLenum) = nullptr;
+  void (*GetInt)(GLuint, GLenum, GLint*) = nullptr;
+  void (*GetLong)(GLuint, GLenum, uint64_t*) = nullptr;
+  GLuint query[kQueries] = {};
+  float asked_at[kQueries] = {};
+  int next = 0, waiting = 0, step = 0, samples = 0, calm = 0;
+  bool tried = false, ok = false, running = false, told = false;
+  double sum = 0;
+  float scale = 1.0f;
+  std::chrono::steady_clock::time_point barred[4] = {};
+
+  static bool Wanted() {
+    const char* v = LiveSetting("ARC_RENDER_SCALE");
+    return v && strcmp(v, "auto") == 0;
+  }
+  void Start() {
+    if (!Wanted()) return;
+    if (!tried) {
+      tried = true;
+      Gen = reinterpret_cast<decltype(Gen)>(Real("glGenQueries"));
+      Begin = reinterpret_cast<decltype(Begin)>(Real("glBeginQuery"));
+      End = reinterpret_cast<decltype(End)>(Real("glEndQuery"));
+      GetInt = reinterpret_cast<decltype(GetInt)>(Real("glGetQueryObjectiv"));
+      GetLong = reinterpret_cast<decltype(GetLong)>(Real("glGetQueryObjectui64v"));
+      ok = Gen && Begin && End && GetInt && GetLong;
+      if (ok) Gen(kQueries, query);
+      else fprintf(stderr, "[gl] automatic resolution: this driver has no frame timer; drawing at the window's size\n");
+    }
+    if (!ok || waiting == kQueries) return;
+    Begin(0x88BF /* TIME_ELAPSED */, query[next]);
+    asked_at[next] = scale, running = true;
+  }
+  void Stop() {
+    if (!running) return;
+    End(0x88BF);
+    running = false, next = (next + 1) % kQueries, ++waiting;
+  }
+  void Read() {
+    while (waiting) {
+      const int k = (next + kQueries - waiting) % kQueries;
+      GLint there = 0;
+      GetInt(query[k], 0x8867 /* QUERY_RESULT_AVAILABLE */, &there);
+      if (!there) return;
+      uint64_t ns = 0;
+      GetLong(query[k], 0x8866 /* QUERY_RESULT */, &ns);
+      --waiting;
+      if (asked_at[k] == scale) sum += ns / 1e6, ++samples;
+    }
+    if (samples < kWindow) return;
+    const double ms = sum / samples;
+    sum = 0, samples = 0;
+    if (!told) fprintf(stderr, "[gl] automatic resolution: starts with %.1f ms a frame at %.2fx\n", ms, scale);
+    told = true;
+    int to = step;
+    const auto at = [&](int i) { return ms * (kSteps[i] * kSteps[i]) / (scale * scale); };
+    if (ms > kBudgetMs) {
+      if (step > 0) barred[step] = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+      while (to > 0 && at(to) > kBudgetMs) --to;
+      calm = 0;
+    } else if (step + 1 < 4 && at(step + 1) < kRoomMs && std::chrono::steady_clock::now() >= barred[step + 1]) {
+      if (++calm >= 4) to = step + 1, calm = 0;
+    } else {
+      calm = 0;
+    }
+    if (to == step) return;
+    fprintf(stderr, "[gl] automatic resolution: %.1f ms a frame at %.2fx, so %.2fx from now on\n", ms, scale, kSteps[to]);
+    step = to, scale = kSteps[to];
+  }
+};
+AutoScale g_auto;
+
 // ARC_RENDER_SCALE (the F1 panel's live value first): 1 or nothing is the window itself; up to 2.
 float WantedScale() {
   const char* v = LiveSetting("ARC_RENDER_SCALE");
   if (!v || !*v) return 1.0f;
+  if (strcmp(v, "auto") == 0) return g_auto.scale;
   const float s = static_cast<float>(atof(v));
   if (!(s > 1.01f)) return 1.0f;
   return s > 2.0f ? 2.0f : s;
+}
+
+// ARC_SHARPEN (the F1 panel's live value first): 0 or nothing leaves the picture alone, 1 is the strongest.
+float WantedSharpness() {
+  const char* v = LiveSetting("ARC_SHARPEN");
+  const float s = v && *v ? static_cast<float>(atof(v)) : 0.0f;
+  return s > 0.0f ? (s < 1.0f ? s : 1.0f) : 0.0f;  // not a number: 0
+}
+
+// The frame copied down to the window through a sharpening shader (Donut Stream, 2026-12-28). The game's art is made
+// for a 2048 pixel wide tablet, so on a larger screen it is stretched and looks soft. Contrast adaptive, after AMD's
+// CAS: a pixel is pushed away from its four neighbours, less where the contrast is already high, so edges get no halo.
+// Needs the compatibility profile, which the window asks for: false when any of it is missing, and the plain copy is used.
+bool SharpenedCopy(int window_w, int window_h, float sharpness) {
+#if defined(_WIN32)
+#define ARC_GLCALL __stdcall
+#else
+#define ARC_GLCALL
+#endif
+  struct Fns {
+    GLuint(ARC_GLCALL* CreateShader)(GLenum);
+    void(ARC_GLCALL* ShaderSource)(GLuint, GLsizei, const char* const*, const GLint*);
+    void(ARC_GLCALL* CompileShader)(GLuint);
+    GLuint(ARC_GLCALL* CreateProgram)();
+    void(ARC_GLCALL* AttachShader)(GLuint, GLuint);
+    void(ARC_GLCALL* LinkProgram)(GLuint);
+    void(ARC_GLCALL* GetProgramiv)(GLuint, GLenum, GLint*);
+    void(ARC_GLCALL* UseProgram)(GLuint);
+    GLint(ARC_GLCALL* GetUniformLocation)(GLuint, const char*);
+    void(ARC_GLCALL* Uniform1i)(GLint, GLint);
+    void(ARC_GLCALL* Uniform1f)(GLint, float);
+    void(ARC_GLCALL* Uniform2f)(GLint, float, float);
+    void(ARC_GLCALL* ActiveTexture)(GLenum);
+    void(ARC_GLCALL* PushAttrib)(unsigned);
+    void(ARC_GLCALL* PopAttrib)();
+    void(ARC_GLCALL* ColorMask)(unsigned char, unsigned char, unsigned char, unsigned char);
+    void(ARC_GLCALL* Viewport)(GLint, GLint, GLsizei, GLsizei);
+    void(ARC_GLCALL* Begin)(GLenum);
+    void(ARC_GLCALL* Vertex2f)(float, float);
+    void(ARC_GLCALL* End)();
+  };
+  static Fns f{};
+  static GLuint program = 0;
+  static GLint at_pixel = -1, at_sharp = -1;
+  static const bool ok = [] {
+    bool all = true;
+#define ARC_T(name) \
+  all = (f.name = reinterpret_cast<decltype(f.name)>(Real("gl" #name))) != nullptr && all
+    ARC_T(CreateShader);
+    ARC_T(ShaderSource);
+    ARC_T(CompileShader);
+    ARC_T(CreateProgram);
+    ARC_T(AttachShader);
+    ARC_T(LinkProgram);
+    ARC_T(GetProgramiv);
+    ARC_T(UseProgram);
+    ARC_T(GetUniformLocation);
+    ARC_T(Uniform1i);
+    ARC_T(Uniform1f);
+    ARC_T(Uniform2f);
+    ARC_T(ActiveTexture);
+    ARC_T(PushAttrib);
+    ARC_T(PopAttrib);
+    ARC_T(ColorMask);
+    ARC_T(Viewport);
+    ARC_T(Begin);
+    ARC_T(Vertex2f);
+    ARC_T(End);
+#undef ARC_T
+    if (!all) return false;
+    static const char* const vertex =
+        "#version 120\n"
+        "varying vec2 at;\n"
+        "void main() { at = gl_Vertex.xy * 0.5 + 0.5; gl_Position = vec4(gl_Vertex.xy, 0.0, 1.0); }\n";
+    static const char* const fragment =
+        "#version 120\n"
+        "uniform sampler2D frame;\n"
+        "uniform vec2 pixel;\n"
+        "uniform float sharpness;\n"
+        "varying vec2 at;\n"
+        "void main() {\n"
+        "  vec3 c = texture2D(frame, at).rgb;\n"
+        "  vec3 n = texture2D(frame, at + vec2(0.0, pixel.y)).rgb;\n"
+        "  vec3 s = texture2D(frame, at - vec2(0.0, pixel.y)).rgb;\n"
+        "  vec3 e = texture2D(frame, at + vec2(pixel.x, 0.0)).rgb;\n"
+        "  vec3 w = texture2D(frame, at - vec2(pixel.x, 0.0)).rgb;\n"
+        "  vec3 low = min(c, min(min(n, s), min(e, w)));\n"
+        "  vec3 high = max(c, max(max(n, s), max(e, w)));\n"
+        "  vec3 room = sqrt(clamp(min(low, 1.0 - high) / max(high, 0.004), 0.0, 1.0));\n"
+        "  vec3 k = room * (-1.0 / mix(8.0, 5.0, sharpness));\n"
+        "  gl_FragColor = vec4(clamp((c + k * (n + s + e + w)) / (1.0 + 4.0 * k), 0.0, 1.0), 1.0);\n"
+        "}\n";
+    program = f.CreateProgram();
+    for (int i = 0; i < 2; ++i) {
+      const GLuint shader = f.CreateShader(i ? 0x8B30 /* FRAGMENT_SHADER */ : 0x8B31 /* VERTEX_SHADER */);
+      f.ShaderSource(shader, 1, i ? &fragment : &vertex, nullptr);
+      f.CompileShader(shader);
+      f.AttachShader(program, shader);
+    }
+    f.LinkProgram(program);
+    GLint linked = 0;
+    f.GetProgramiv(program, 0x8B82 /* LINK_STATUS */, &linked);
+    fprintf(stderr, "[gl] sharpening shader: %s\n", linked ? "ok" : "not accepted by the driver");
+    if (!linked) return false;
+    at_pixel = f.GetUniformLocation(program, "pixel");
+    at_sharp = f.GetUniformLocation(program, "sharpness");
+    return true;
+  }();
+  if (!ok) return false;
+#undef ARC_GLCALL
+  const TargetGl& gl = TargetFns();
+  GLint old_program = 0;
+  gl.GetIntegerv(0x8B8D /* GL_CURRENT_PROGRAM */, &old_program);
+  f.PushAttrib(0x000FFFFF);  // everything the game set up: what is enabled, the viewport, masks, bound textures
+  gl.BindFramebuffer(kFramebuffer, 0);
+  for (const GLenum off : {0x0C11 /* SCISSOR_TEST */, 0x0BE2 /* BLEND */, 0x0B71 /* DEPTH_TEST */,
+                           0x0B90 /* STENCIL_TEST */, 0x0B44 /* CULL_FACE */})
+    gl.Disable(off);
+  f.ColorMask(1, 1, 1, 1);
+  f.Viewport(0, 0, window_w, window_h);
+  f.ActiveTexture(0x84C0 /* TEXTURE0 */);
+  gl.BindTexture(0x0DE1, g_target.color);
+  f.UseProgram(program);  // its sampler is 0 from the start, which is TEXTURE0
+  f.Uniform2f(at_pixel, 1.0f / window_w, 1.0f / window_h);
+  f.Uniform1f(at_sharp, sharpness);
+  f.Begin(0x0005 /* TRIANGLE_STRIP */);
+  f.Vertex2f(-1, -1), f.Vertex2f(1, -1), f.Vertex2f(-1, 1), f.Vertex2f(1, 1);
+  f.End();
+  f.PopAttrib();
+  f.UseProgram(static_cast<GLuint>(old_program));
+  return true;
 }
 
 // The target at w x h, made or resized. False when the driver will not have it.
@@ -1817,6 +2083,39 @@ void RecordCall(int k, const uint64_t* a) {
     unsigned lo = 65535, hi = 0;
     for (uint32_t i = 0; i < static_cast<uint32_t>(a[1]); ++i) lo = std::min<unsigned>(lo, ix[i]), hi = std::max<unsigned>(hi, ix[i]);
     fprintf(g_rec_out, " | vertices %u-%u", lo, hi);
+  }
+  // A single quad out of the game's memory: its places and picture coordinates, the texture's size, and how opaque the
+  // texture is along the quad's right and lower edges (inside, then outside).
+  static uint64_t place = 0, coord = 0;
+  static int step = 0;
+  if (strcmp(n, "glVertexAttribPointer") == 0) {
+    if (a[0] == 1) place = a[5], step = static_cast<int>(a[4]);
+    if (a[0] == 2) coord = a[5];
+  }
+  if (strcmp(n, "glDrawElements") == 0 && a[1] == 6 && place > 0x10000 && coord > 0x10000 && step >= 20) {
+    static auto level = reinterpret_cast<void (*)(GLenum, GLint, GLenum, GLint*)>(Real("glGetTexLevelParameteriv"));
+    static auto image = reinterpret_cast<void (*)(GLenum, GLint, GLenum, GLenum, void*)>(Real("glGetTexImage"));
+    GLint w = 0, h = 0;
+    level(0x0DE1, 0, 0x1000, &w), level(0x0DE1, 0, 0x1001, &h);
+    float u0 = 9, u1 = -9, v0 = 9, v1 = -9;
+    fprintf(g_rec_out, " | texture %dx%d", w, h);
+    for (int i = 0; i < 4; ++i) {
+      float at[3], uv[2];
+      memcpy(at, reinterpret_cast<void*>(place + i * step), 12), memcpy(uv, reinterpret_cast<void*>(coord + i * step), 8);
+      fprintf(g_rec_out, " (%.2f %.2f: %.2f %.2f)", at[0], at[1], uv[0] * w, uv[1] * h);
+      u0 = std::min(u0, uv[0]), u1 = std::max(u1, uv[0]), v0 = std::min(v0, uv[1]), v1 = std::max(v1, uv[1]);
+    }
+    if (w > 0 && h > 0 && w <= 4096 && h <= 4096 && u0 >= 0 && v0 >= 0 && u1 <= 1 && v1 <= 1) {
+      std::vector<unsigned char> px(static_cast<size_t>(w) * h * 4);
+      image(0x0DE1, 0, 0x1908, 0x1401, px.data());
+      const auto alpha = [&](int x, int y) { return x < 0 || y < 0 || x >= w || y >= h ? -1 : px[(size_t(y) * w + x) * 4 + 3]; };
+      const int l = static_cast<int>(u0 * w + .5f), t = static_cast<int>(v0 * h + .5f), rr = static_cast<int>(u1 * w + .5f),
+                b = static_cast<int>(v1 * h + .5f);
+      fprintf(g_rec_out, " alpha right %d %d|%d left %d|%d %d lower %d %d|%d upper %d|%d %d", alpha(rr - 2, b - 1),
+              alpha(rr - 1, b - 1), alpha(rr, b - 1), alpha(l - 1, b - 1), alpha(l, b - 1), alpha(l + 1, b - 1),
+              alpha(rr - 1, b - 2), alpha(rr - 1, b - 1), alpha(rr - 1, b), alpha(rr - 1, t - 1), alpha(rr - 1, t),
+              alpha(rr - 1, t + 1));
+    }
   }
   fputc('\n', g_rec_out);
   fflush(g_rec_out);
@@ -1957,8 +2256,12 @@ static int AskVideoMemoryMb() {
 // read. Called with the context current, after the game's frame and before those.
 void ShimGlTargetResolve(int window_w, int window_h) {
 #if defined(ARC_HAVE_SDL2)
+  struct Timed {
+    ~Timed() { g_auto.Stop(); }  // the copy below belongs to the frame's cost
+  } timed;
   if (!g_target.bound || window_w <= 0 || window_h <= 0) return;
   const TargetGl& gl = TargetFns();
+  if (const float sharpness = WantedSharpness(); sharpness > 0 && SharpenedCopy(window_w, window_h, sharpness)) return;
   gl.BindFramebuffer(kReadFramebuffer, g_target.fbo);
   gl.BindFramebuffer(kDrawFramebuffer, 0);
   const bool scissor = gl.IsEnabled(0x0C11) != 0;
@@ -1977,11 +2280,12 @@ void ShimGlTargetNext(int window_w, int window_h, bool hold) {
   // While a cutscene video plays the game draws straight to the window, as it did before there was a target: the
   // video covers the whole frame, and with the target bound the video showed black between its frames in Nick's
   // game (2026-12-05; not reproduced in a hidden run, cause not found).
+  if (g_auto.ok) g_auto.Read();
   const float want = hold ? 1.0f : WantedScale();
   const bool was = g_target.bound;
   const float was_scale = g_target.scale;
   bool on = false;
-  if (want > 1.0f && window_w > 0 && window_h > 0) {
+  if ((want > 1.0f || (!hold && WantedSharpness() > 0)) && window_w > 0 && window_h > 0) {
     const int w = static_cast<int>(window_w * want + 0.5f), h = static_cast<int>(window_h * want + 0.5f);
     const bool fresh = !(g_target.fbo && g_target.w == w && g_target.h == h);
     on = EnsureTarget(w, h);
@@ -2000,6 +2304,7 @@ void ShimGlTargetNext(int window_w, int window_h, bool hold) {
   }
   g_target.bound = on;
   if (on != was || (on && was_scale != g_target.scale)) ApplyPixelState();
+  if (!hold) g_auto.Start();
 #else
   (void)window_w, (void)window_h, (void)hold;
 #endif

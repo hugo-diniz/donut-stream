@@ -45,6 +45,7 @@
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #endif
 
@@ -649,7 +650,11 @@ int64_t Read(int fd, void* buf, uint64_t n) {
   }
   return _read(fd, buf, static_cast<unsigned>(n));
 #else
-  return ::read(fd, buf, n);
+  // OpenSSL reads its sockets with read(): those bytes count as network traffic, which the exit waits for.
+  const int64_t rc = ::recv(fd, buf, n, 0);
+  if (rc < 0 && errno == ENOTSOCK) return ::read(fd, buf, n);
+  ShimNoteNetIo(false, rc);
+  return rc;
 #endif
 }
 int64_t ReadChk(int fd, void* buf, uint64_t n, uint64_t) {
@@ -666,7 +671,10 @@ int64_t Write(int fd, const void* buf, uint64_t n) {
   }
   return _write(fd, buf, static_cast<unsigned>(n));
 #else
-  return ::write(fd, buf, n);
+  const int64_t rc = ::send(fd, buf, n, MSG_NOSIGNAL);  // see Read; a closed connection is an error, not a signal
+  if (rc < 0 && errno == ENOTSOCK) return ::write(fd, buf, n);
+  ShimNoteNetIo(true, rc);
+  return rc;
 #endif
 }
 int64_t Lseek(int fd, int64_t off, int whence) {

@@ -28,9 +28,46 @@
 
 #include "shim.h"
 
-#if defined(_WIN32) && defined(ARC_HAVE_SDL2)
+#if defined(ARC_HAVE_SDL2)
+#if defined(_WIN32)
 #include <intrin.h>
 #include <windows.h>
+#else
+#include <immintrin.h>
+#include <pthread.h>
+#include <sched.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <condition_variable>
+#include <mutex>
+
+#include "host_posix.h"
+
+// The few Windows calls this file makes, for Linux (Donut Stream, 2026-12-28).
+namespace {
+struct HostEvent {  // an event that resets itself when a wait takes it
+  std::mutex mu;
+  std::condition_variable cv;
+  bool set = false;
+};
+using HANDLE = HostEvent*;
+constexpr unsigned INFINITE = ~0u;
+constexpr int FALSE = 0;
+HANDLE CreateEventA(void*, int, int, const char*) { return new HostEvent; }
+void SetEvent(HANDLE e) {
+  std::lock_guard<std::mutex> held(e->mu);  // notified under the lock: the waiter may be gone right after
+  e->set = true;
+  e->cv.notify_one();
+}
+void WaitForSingleObject(HANDLE e, unsigned) {
+  std::unique_lock<std::mutex> held(e->mu);
+  e->cv.wait(held, [&] { return e->set; });
+  e->set = false;
+}
+void Sleep(unsigned ms) { ms ? usleep(ms * 1000) : sched_yield(); }
+}  // namespace
+#endif
 
 namespace arc {
 namespace {
@@ -55,6 +92,7 @@ enum Kind : uint8_t {
   kTexSub,
   kDrawElements,
   kDrawArrays,
+  kNames,
 };
 struct Known {
   const char* name;
@@ -87,6 +125,8 @@ const Known kKnown[] = {
     {"glTexSubImage2D", kTexSub, 0, 0, 0},
     {"glDrawElements", kDrawElements, 0, 0, 0},
     {"glDrawArrays", kDrawArrays, 0, 0, 0},
+    {"glGenBuffers", kNames, 0, 0, 0},
+    {"glGenTextures", kNames, 0, 0, 0},
     {"glActiveTexture", kPlain, 0, 0, 0},
     {"glAttachShader", kPlain, 0, 0, 0},
     {"glBindFramebuffer", kPlain, 0, 0, 0},
@@ -166,10 +206,16 @@ long long g_calls = 0, g_bytes = 0, g_answers = 0, g_full = 0, g_raw_draws = 0, 
 long long g_answer_us = 0, g_frame_wait_us = 0;
 
 int64_t NowUs() {
+#if defined(_WIN32)
   static const int64_t f = [] { LARGE_INTEGER x; QueryPerformanceFrequency(&x); return x.QuadPart; }();
   LARGE_INTEGER x;
   QueryPerformanceCounter(&x);
   return x.QuadPart / f * 1000000 + x.QuadPart % f * 1000000 / f;
+#else
+  timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return int64_t{t.tv_sec} * 1000000 + t.tv_nsec / 1000;
+#endif
 }
 
 void Publish() {
@@ -411,6 +457,26 @@ uint64_t Ask(int k, const uint64_t* a) {
   return r;
 }
 
+// New names for buffers and textures out of a store made ahead (Donut Stream, 2026-12-28). The game makes buffers while
+// it draws the town, and each wait for one lasted until the frame before had been shown: on Linux the present waits for
+// the screen, so the game ran at half its rate.
+void Names(int k, const uint64_t* a) {
+  static std::unordered_map<int, std::vector<uint32_t>> stores;  // only the queue's one writer comes here
+  std::vector<uint32_t>& store = stores[k];
+  const int n = static_cast<int>(a[0]);
+  uint32_t* to = reinterpret_cast<uint32_t*>(a[1]);
+  if (n <= 0 || !to) return;
+  if (store.size() < static_cast<size_t>(n)) {
+    constexpr uint32_t kAhead = 1024;
+    const size_t had = store.size();
+    store.resize(had + n + kAhead);
+    uint64_t b[12] = {n + kAhead, reinterpret_cast<uint64_t>(store.data() + had)};
+    Ask(k, b);
+  }
+  memcpy(to, store.data() + store.size() - n, size_t{4} * n);
+  store.resize(store.size() - n);
+}
+
 uint64_t Route(int k, const uint64_t* a) {
   Slot& s = g_slot[k];
   if (!g_on.load(std::memory_order_relaxed) || t_here || g_lent.load(std::memory_order_relaxed))
@@ -513,6 +579,9 @@ uint64_t Route(int k, const uint64_t* a) {
     case kDrawArrays:
       Draw(k, a, false);
       return 0;
+    case kNames:
+      Names(k, a);
+      return 0;
     case kAsk:
       break;
   }
@@ -599,7 +668,12 @@ int (*g_fault_filter)(void*) = nullptr;
 void (*g_fault_then)() = nullptr;
 
 // The loop is a function of its own: the guard in Thread covers calls made inside __try, not code written there.
-__declspec(noinline) void Loop() {
+#if defined(_WIN32)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+void Loop() {
   uint64_t at = 0;
   for (;;) {
     uint64_t head = g_head.load(std::memory_order_acquire);
@@ -628,6 +702,7 @@ __declspec(noinline) void Loop() {
 
 int FaultFilterHere(void* ep) { return g_fault_filter ? g_fault_filter(ep) : 0 /* EXCEPTION_CONTINUE_SEARCH */; }
 
+#if defined(_WIN32)
 DWORD WINAPI Thread(void*) {
   t_here = true;
   __try {
@@ -637,6 +712,19 @@ DWORD WINAPI Thread(void*) {
   }
   return 0;
 }
+#else
+void* Thread(void*) {
+  t_here = true;
+  HostFaultThreadInit();
+  pthread_setname_np(pthread_self(), "graphics calls");
+  HostFault fault;
+  if (!HostGuardedCall([](void*) { Loop(); }, nullptr, &fault)) {
+    FaultFilterHere(&fault);
+    if (g_fault_then) g_fault_then();
+  }
+  return nullptr;
+}
+#endif
 
 bool Wanted() {
   static const bool on = [] {
@@ -693,15 +781,30 @@ void GlQueueStart(std::function<void()> make_current) {
     fprintf(stderr, "[glq] glBindBuffer or glVertexAttribPointer not bound: the calls stay on the game's thread\n");
     return;
   }
+#if defined(_WIN32)
   g_ring = static_cast<unsigned char*>(VirtualAlloc(nullptr, kRing, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+#else
+  g_ring = static_cast<unsigned char*>(aligned_alloc(4096, kRing));
+#endif
   g_wake = CreateEventA(nullptr, FALSE, FALSE, nullptr);
   g_frame_done = CreateEventA(nullptr, FALSE, FALSE, nullptr);
   if (!g_ring || !g_wake || !g_frame_done) return;
   g_make_current = std::move(make_current);
+#if defined(_WIN32)
   const HANDLE t = CreateThread(nullptr, 8u << 20, Thread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
   if (!t) return;
   SetThreadDescription(t, L"graphics calls");
   CloseHandle(t);
+#else
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setstacksize(&attr, 8u << 20);
+  pthread_t t;
+  const int failed = pthread_create(&t, &attr, Thread, nullptr);
+  pthread_attr_destroy(&attr);
+  if (failed) return;
+  pthread_detach(t);
+#endif
   g_on = true;
   fprintf(stderr, "[glq] graphics calls on their own thread\n");
 }

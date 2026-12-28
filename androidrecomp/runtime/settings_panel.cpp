@@ -93,7 +93,10 @@ constexpr Choice kZooms[] = {{"vanilla", "", L"Vanilla (0.6 to 1.4)"},
 constexpr Choice kIcons[] = {{"yes", "1", L"All"}, {"no", "0", L"None"}, {"custom", "custom", L"Customize"}};
 // Smooth Edges (2026-12-05): the game drawn into a larger target of the port's own and scaled down (shim_gl.cpp,
 // ARC_RENDER_SCALE).
-constexpr Choice kScales[] = {{"off", "1", L"Off"}, {"1.5", "1.5", L"1.5x"}, {"2", "2", L"2x (smoothest)"}};
+constexpr Choice kScales[] = {{"off", "1", L"Off"}, {"auto", "auto", L"Auto (stays fluid)"}, {"1.5", "1.5", L"1.5x"}, {"2", "2", L"2x (smoothest)"}};
+// Sharpen Picture (Donut Stream, 2026-12-28): the copy down to the window through a sharpening shader (shim_gl.cpp,
+// ARC_SHARPEN).
+constexpr Choice kSharpen[] = {{"off", "0", L"Off"}, {"normal", "0.4", L"Normal"}, {"strong", "1", L"Strong"}};
 // Mouse wheel zoom speed (Nick, 2026-12-05): what one wheel notch multiplies the zoom by (mods/camera.cpp, ARC_ZOOM_SPEED).
 constexpr Choice kSpeeds[] = {{"slow", "1.05", L"Slow"}, {"normal", "1.1", L"Normal"}, {"fast", "1.2", L"Fast"}};
 // Store UI Size (Nick, 2026-12-08: "make that a tweakable setting (Store UI Size, scales the whole thing)"): the new
@@ -150,7 +153,7 @@ constexpr Section kSections[] = {{L"TOWN", 0},           {L"ICONS", 0}, {L"TEXT"
                                  {L"TOWN SCREEN", 5}};
 
 // Rows other rows point at (depends, under). The static_asserts after the table keep them right when a row is added.
-constexpr int kRowIcons = 2, kRowMouse = 9, kRowNewStore = 15;
+constexpr int kRowIcons = 3, kRowMouse = 10, kRowNewStore = 16;
 
 // Nick's wording (2026-12-03).
 constexpr Item kItems[] = {
@@ -158,7 +161,9 @@ constexpr Item kItems[] = {
     {L"TOWN", false, kToggle, "NoWinter", nullptr, L"Put the SPRING in Springfield!",
      L"No snow; grass + greenery", kNext, false, -1, nullptr, 0, 0},
     {L"TOWN", false, kChoice, "SmoothEdges", "ARC_RENDER_SCALE", L"Smooth Edges",
-     L"Draws the town at a higher resolution, then scales it down", kNow, false, -1, kScales, 3, 0},
+     L"Draws the town at a higher resolution, then scales it down", kNow, false, -1, kScales, 4, 0},
+    {L"TOWN", false, kChoice, "SharpenPicture", "ARC_SHARPEN", L"Sharpen Picture",
+     L"Crisper art on a screen larger than the game was drawn for", kNow, false, -1, kSharpen, 3, 0},
     {L"ICONS", false, kChoice, "ShrinkIndicatorsWithZoom", "ARC_INDICATOR_SCALE", L"Keep Icons in Proportion",
      L"Icons shrink as you zoom out instead of towering over buildings", kNow, false, -1, kIcons, 3, 0},
     {L"ICONS", true, kToggle, "IconsQuest", "ARC_INDICATOR_SCALE_QUEST", L"Quest icons", nullptr, kNow, true,
