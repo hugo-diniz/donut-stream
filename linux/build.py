@@ -17,7 +17,9 @@ sys.path.insert(0, os.path.join(HERE, "..", "setup"))
 import build_game  # noqa: E402
 
 DEFINES = ["-DARC_FRAMES", "-DARC_HAVE_SDL2", "-DARC_HAVE_ZLIB", "-DARC_LIFTED"]
-COMMON = ["-DNDEBUG", "-w"]
+# The game is built on the computer that plays it, so for its exact processor. Without contraction: a multiply and an add
+# joined into one instruction round differently from the ARM code they stand for.
+COMMON = ["-DNDEBUG", "-w", "-march=native", "-ffp-contract=off"]
 PACKAGES = ["sdl2", "openal", "cairo"]
 
 
@@ -42,6 +44,12 @@ def build(source, generated, out, jobs=0, log=print, progress=lambda part: None)
                     "-Wl,-Map=" + exe + ".map", "@" + response, "-o", exe + ".new"] + pkg_config("--libs") + ["-ldl"],
                    log, "the game could not be linked")
     os.replace(exe + ".new", exe)
+    # The window before the game (launcher.cpp), a program of its own.
+    window = os.path.join(out, "launcher")
+    build_game.run(["clang++", "-std=c++17", "-O2", "-Wall", "-static-libstdc++", "-static-libgcc",
+                    os.path.join(HERE, "launcher.cpp"), "-o", window + ".new"] + pkg_config("--cflags")
+                   + pkg_config("--libs"), log, "the launcher could not be compiled")
+    os.replace(window + ".new", window)
     return exe
 
 

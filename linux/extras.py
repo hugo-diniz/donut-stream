@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tarfile
 import time
+import urllib.parse
 import urllib.request
 
 LAUNCHER_INI = """\
@@ -20,7 +21,42 @@ Backups = 15
 GameMode = no
 # MangoHud: yes = shows pictures a second and temperatures over the game (package mangohud).
 MangoHud = no
+# Launcher: no = the game starts at once, without the window with the servers (donut-stream --servers opens it).
+Launcher = yes
 """
+
+
+def set_line(path, key, value):
+    """Changes one Key = value line of an ini file and leaves the rest as it is."""
+    with open(path, encoding="utf-8-sig") as f:
+        text = f.read()
+    line = "%s = %s" % (key, value)
+    text, found = re.subn(r"(?m)^%s[ \t]*=.*$" % re.escape(key), lambda _: line, text)
+    if not found:
+        text = text.rstrip("\n") + "\n" + line + "\n"
+    with open(path + ".new", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(path + ".new", path)
+
+
+# --- the player's own servers ----------------------------------------------------------------------------------------
+
+def server_address(text):
+    """http://host:port out of what was typed; ValueError when it is no address."""
+    text = text.strip().rstrip("/")
+    url = urllib.parse.urlsplit(text if "://" in text else "http://" + text)
+    if url.scheme not in ("http", "https") or not url.hostname or url.path or url.query or url.username \
+            or not re.fullmatch(r"[A-Za-z0-9.-]+", url.hostname):
+        raise ValueError(text)
+    port = url.port or (443 if url.scheme == "https" else 80)
+    return "%s://%s:%d" % (url.scheme, url.hostname, port), url.hostname, port
+
+
+def server_profile(name, address):
+    url, host, port = server_address(address)
+    return ("# One of the player's own servers (the launcher's window writes this file).\nName = %s\nServer = %s\n"
+            "Content = %s/gameassets/\nLocalServer = no\nRedirect = %s:%d\nAllow =\nWork = work\nLog = _play.log\n"
+            "TraceNet = no\nOwn = yes\n" % (name, url, url, host, port))
 
 
 # --- town backups ----------------------------------------------------------------------------------------------------

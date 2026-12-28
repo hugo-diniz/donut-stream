@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""install.py APK [DEST] -- builds the game on Linux from the player's own APK, into DEST (default
+"""install.py [APK [DEST]] -- builds the game on Linux from the player's own APK, into DEST (default
 ~/.local/share/donut-stream).
 
     DEST/donut-stream     starts the game (also in the desktop's menu, unless --no-desktop)
     DEST/app/             the game, its settings, the town's state and the logs
     DEST/build/           converted code and compiled parts (about 1.5 GB), only needed to build again faster;
                           setup.log in it has everything this script and its tools said
+
+Without an APK it asks what it needs to know (ask.py).
 
 It can be run again at any time, after a stop or for an update: finished steps are skipped, and the player's own files
 (settings.ini, the login, the town, the downloaded content) are never touched.
@@ -35,6 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.dirname(HERE)
 sys.path[:0] = [os.path.join(SOURCE, "setup"), HERE]  # setup's install.py, not this one
 sys.dont_write_bytecode = True
+import ask  # noqa: E402
 import build as linux_build  # noqa: E402
 import build_game  # noqa: E402
 import install as setup  # noqa: E402
@@ -145,22 +148,26 @@ class Install(setup.Install):
 
     def profile(self, name, text):
         path = os.path.join(self.app, "profiles", name + ".ini")
+        if self.a.update and self.remote and os.path.exists(path):
+            return  # the player may have changed it since
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path + ".new", "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(path + ".new", path)
+        if self.a.update and os.path.exists(os.path.join(self.app, "profiles", "current.txt")):
+            return
         with open(os.path.join(self.app, "profiles", "current.txt"), "w", encoding="ascii") as f:
             f.write(name + "\n")
 
     def assemble(self):
         src = lambda *p: os.path.join(SOURCE, *p)  # noqa: E731
-        for n in ("play.py", "extras.py"):
+        for n in ("play.py", "extras.py", "update.py"):
             self.put(src("linux", n), "app", n)
         self.put(src("settings-default.ini"), "app", "settings-default.ini")
         if self.remote:
             address = urllib.parse.urlsplit(self.remote)
             self.profile("server", "# Made by linux/install.py.\nName = %s\nServer = %s\nContent = %s/gameassets/\n"
-                         "LocalServer = no\nRedirect = %s:%d\nAllow =\nWork = work\nLog = _play.log\nTraceNet = no\n"
+                         "LocalServer = no\nRedirect = %s:%d\nAllow =\nWork = work\nLog = _play.log\nTraceNet = no\nOwn = yes\n"
                          % (address.netloc, self.remote, self.remote, address.hostname, address.port or 80))
         elif self.local:
             self.local_profile()
@@ -191,6 +198,9 @@ class Install(setup.Install):
         self.put(self.exe + ".map", "app", "stable", "arc_boot.map")
         self.put(self.exe, "app", "stable", "arc_boot")
         os.chmod(os.path.join(self.app, "stable", "arc_boot"), 0o755)
+        window = os.path.join(os.path.dirname(self.exe), "launcher")
+        self.put(window, "app", "stable", "launcher")
+        os.chmod(os.path.join(self.app, "stable", "launcher"), 0o755)
         start = os.path.join(self.dest, "donut-stream")
         with open(start, "w", encoding="utf-8") as f:
             f.write('#!/bin/sh\n# Starts the game; "donut-stream --help" says what else it can do.\n'
@@ -198,6 +208,22 @@ class Install(setup.Install):
         os.chmod(start, 0o755)
         if self.a.desktop:
             self.menu_entry(start)
+        self.keep_for_updates()
+
+    def keep_for_updates(self):
+        """What the update button needs to do all this again (update.py)."""
+        kept = os.path.join(self.build, "player.apk")
+        if os.path.abspath(self.a.apk) != kept:
+            if os.path.exists(kept):
+                os.remove(kept)
+            try:
+                os.link(self.a.apk, kept)
+            except OSError:
+                shutil.copyfile(self.a.apk, kept)
+        with open(os.path.join(self.app, "installed.ini"), "w", encoding="utf-8") as f:
+            f.write("# Made by linux/install.py, for updates.\nServer = %s\nBuildIn = %s\nDesktop = %s\n" % (
+                self.a.server, self.a.build_in, "yes" if self.a.desktop else "no"))
+        self.put(os.path.join(SOURCE, "VERSION"), "app", "version.txt")
 
     def missing_libraries(self):
         r = subprocess.run(["ldd", self.exe], capture_output=True, text=True)
@@ -228,11 +254,11 @@ class Install(setup.Install):
         self.report.end()
 
 
-def main():
+def main(argv=None):
     home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
     ap = argparse.ArgumentParser(description="Builds the game from your own APK.",
                                  epilog=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("apk")
+    ap.add_argument("apk", nargs="?")
     ap.add_argument("dest", nargs="?", default=os.path.join(home, "donut-stream"))
     ap.add_argument("--server", default="springfield", metavar="springfield|local|http://...")
     ap.add_argument("--town", help="local: start from this town file (a backup) instead of a new town")
@@ -240,7 +266,20 @@ def main():
     ap.add_argument("--build-in", choices=("auto", "system", "container"), default="auto")
     ap.add_argument("--jobs", type=int, default=0, help="files compiled at a time (default: by processors and memory)")
     ap.add_argument("--no-desktop", dest="desktop", action="store_false", help="no entry in the desktop's menu")
-    a = ap.parse_args()
+    ap.add_argument("--update", action="store_true", help=argparse.SUPPRESS)  # keeps the chosen server (update.py)
+    a = ap.parse_args(argv)
+    if not a.apk:
+        if len(sys.argv) > 1 or argv is not None:
+            ap.error("which APK? Without any option the installer asks")
+        try:
+            answers, settings, picture = ask.questions(SOURCE, a.dest)
+            code = main(answers)
+            if code == 0:
+                ask.finish(os.path.abspath(answers[1]), settings, picture)
+            return code
+        except KeyboardInterrupt:
+            print(ask.say("\nStopped.", "\nArrêté."))
+            return 1
     if a.server not in ("springfield", "local") and not (
             a.server.startswith(("http://", "https://")) and urllib.parse.urlsplit(a.server).hostname):
         ap.error("--server is springfield, local or an address that starts with http://")

@@ -10,6 +10,8 @@ lists them. --dry-run prints the settings and starts nothing. Settings are in ap
 """
 import argparse
 import fcntl
+import hashlib
+import io
 import os
 import re
 import shlex
@@ -19,15 +21,18 @@ import socket
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 import zlib
 
 T = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, T)
 sys.dont_write_bytecode = True
 import extras  # noqa: E402
+import update  # noqa: E402
 
 TITLE = "The Simpsons: Tapped Out (Donut Stream)"
 
@@ -115,7 +120,8 @@ def settings_env(s):
     if "ShrinkIndicatorsWithZoom" in s:
         env["ARC_INDICATOR_SCALE"] = {"no": "0", "custom": "custom"}.get(s["ShrinkIndicatorsWithZoom"], "1")
     if "SmoothEdges" in s:
-        env["ARC_RENDER_SCALE"] = s["SmoothEdges"] if s["SmoothEdges"] in ("1.5", "2") else "1"
+        env["ARC_RENDER_SCALE"] = s["SmoothEdges"] if s["SmoothEdges"] in ("1.5", "2", "auto") else "1"
+    words("SharpenPicture", "ARC_SHARPEN", {"off": "0", "normal": "0.4", "strong": "1"})
     if "WheelZoomSpeed" in s:
         v = s["WheelZoomSpeed"]
         env["ARC_ZOOM_SPEED"] = {"slow": "1.05", "fast": "1.2"}.get(v, v if re.fullmatch(r"[12](\.\d+)?", v) else "1.1")
@@ -181,7 +187,7 @@ def game_env(given):
         "ARC_JNI_getNexusClientSecret":
             "D0fpQvaBKmAgBRCwGPvROmBf96zHnAuZmNepQht44SgyhbCdCfFgtUTdCezpWpbRI8N6oPtb38aOVg2y",
         "ARC_PREF_androidId": "a1b2c3d4e5f60718", "ARC_PREF_platform": "android", "ARC_PREF_systemVersion": "9",
-        "ARC_LEAK_FREE": "1", "ARC_LEAK_AFTER_LOAD": "300", "ARC_FONT_REBUILD_AFTER_LOAD": "1",
+        "ARC_LEAK_FREE": "1", "ARC_LEAK_AFTER_LOAD": "300", "ARC_QUARANTINE_MB": "256", "ARC_FONT_REBUILD_AFTER_LOAD": "1",
         "ARC_PREF_play_music": "true", "ARC_PREF_play_sfx": "true", "ARC_PREF_slider_music": "1.0",
         "ARC_PREF_slider_sfx": "1.0", "ARC_ZERO_HEAP": "1", "ARC_PURE_VIRTUAL": "skip",
         "ARC_JNI_ABSENT": "retrieveSkuInformation", "ARC_SCREEN_W": "1920", "ARC_SCREEN_H": "1080",
@@ -309,6 +315,7 @@ def overlay_env(assets, no_winter):
     if skipped:
         notice("These mods do not fit the server's new game scripts and are left out; everything else works: %s"
                % ", ".join(sorted(set(skipped))))
+    fetch_larger(assets)
     sharp_splashes(assets, (plain, green))
     use, extra = (green, ["--no-winter"]) if no_winter and os.path.isdir(os.path.join(green, "dlc")) else (plain, [])
     if not os.path.isdir(os.path.join(use, "dlc")):
@@ -317,6 +324,37 @@ def overlay_env(assets, no_winter):
         "--current-only", "--new-scripts-only", where]
     return {"ARC_ASSET_OVERLAY": use, "ARC_OVERLAY_REFRESH_CMD": shlex.join(again),
             "ARC_OVERLAY_REFRESH_LOG": at("_mod_update_live.log")}
+
+
+# Packages the server replaced by smaller pictures, and the larger ones it still has: (what the game downloads, the
+# larger one, its SHA-256). The Christmas title screen is 1422 x 800 in the first and 2731 x 1536 in the second.
+CONTENT = "https://cdn.projectspringfield.com/static/"
+LARGER = (("splash_XMAS2015/core-splashes-large-r1797126658", "splash_XMAS2015/core-splashes-large-r1796873897",
+           "d8e38e472b85250719951a1dac0499a30ea9e7d45267aabbb468bed97782c9c2"),)
+
+
+def fetch_larger(assets, packages=LARGER, content=CONTENT):
+    """Downloads the larger pictures of a package the game has, once. Without them the game looks as the server sent it."""
+    for has, larger, digest in packages:
+        there, target = (os.path.join(assets, "dlc", *n.split("/")) for n in (has, larger))
+        if not os.path.isfile(os.path.join(there, "1")) or os.path.isdir(target):
+            continue
+        print("downloading sharper pictures (%s)..." % larger, flush=True)
+        part = target + ".part"
+        try:
+            with urllib.request.urlopen(content + larger + ".zip", timeout=15) as f:
+                data = f.read(200 << 20)
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError("not the expected file")
+            shutil.rmtree(part, ignore_errors=True)
+            os.makedirs(part)
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                for n in ("0", "1"):
+                    with open(os.path.join(part, n), "wb") as out:
+                        out.write(z.read(n))
+            os.rename(part, target)
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+            print("not downloaded, the smaller ones stay: %s" % e, flush=True)
 
 
 def sharp_splashes(assets, overlays):
@@ -373,6 +411,19 @@ def stop(proc):
             proc.wait(10)
         except subprocess.TimeoutExpired:
             os.killpg(proc.pid, signal.SIGKILL)
+
+
+def first_settings():
+    """The first start: the picture made for a large screen, and the whole screen at its own resolution (F11 leaves it)."""
+    with open(at("settings-default.ini"), encoding="utf-8-sig") as f:
+        text = f.read()
+    for key, value in (("SmoothEdges", "auto"), ("SharpenPicture", "normal")):
+        text = re.sub(r"(?m)^%s = .*$" % key, "%s = %s" % (key, value), text)
+    with open(at("settings.ini"), "w", encoding="utf-8") as f:
+        f.write(text)
+    if not os.path.exists(at("window.ini")):
+        with open(at("window.ini"), "w", encoding="utf-8") as f:
+            f.write("fullscreen = 1\n")
 
 
 def take_lock():
@@ -435,6 +486,194 @@ def town_command(a):
     return 0
 
 
+# --- the window before the game ---------------------------------------------------------------------------------------
+
+EA_LIBRARY = "ae7c33fa363f0ca4fa85fd6cc60560f2b1a46386dce2492d3fa8a0da713c648e"  # setup/from_apk.py's LOCAL_SHA256
+PS_LIBRARY = "162772cd6ec9d6e9ac1bc55995c357888d918d21e80541b0ecde470b4132cf64"  # and its LIBRARY_SHA256
+FRENCH = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").startswith("fr")
+
+
+def say(english, french):
+    return french if FRENCH else english
+
+
+def is_springfield(p):
+    return "ARC_INIT_META" in p
+
+
+def fits(p, library):
+    """Project Springfield's game talks to its own server only, and EA's to all the others."""
+    return library not in (EA_LIBRARY, PS_LIBRARY) or is_springfield(p) == (library == PS_LIBRARY)
+
+
+def reachable(p):
+    url = urllib.parse.urlsplit(p.get("Server", ""))
+    try:
+        port = url.port or (443 if url.scheme == "https" else 80)
+        with socket.create_connection((url.hostname, port), 4):
+            return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def backdrop():
+    """The player's picture (app/background.jpg, .png or .webp) as the PNG the window reads, or None."""
+    for n in ("background.png", "background.jpg", "background.jpeg", "background.webp"):
+        if os.path.exists(at(n)):
+            made = at("_background.png")
+            try:
+                if not os.path.exists(made) or os.path.getmtime(made) < os.path.getmtime(at(n)):
+                    from PIL import Image
+                    picture = Image.open(at(n)).convert("RGB")
+                    picture.thumbnail((2560, 2560))
+                    picture.save(made)
+                return made
+            except (OSError, ImportError, ValueError) as e:
+                print("the background picture could not be read: %s" % e, flush=True)
+    return None
+
+
+def choose_server(name):
+    """Shows the servers. Returns the profile to play, None when the window was closed, name when it cannot open."""
+    window = at("stable", "launcher")
+    if not os.path.exists(window) or not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        return name
+    with open(at("lib-shipped", "arm64-v8a", "libscorpio.so"), "rb") as f:
+        library = hashlib.sha256(f.read()).hexdigest()
+    env = {**os.environ, "SDL_VIDEO_WAYLAND_WMCLASS": "donut-stream", "SDL_VIDEO_X11_WMCLASS": "donut-stream",
+           "SDL_APP_ID": "donut-stream"}
+    picture = backdrop()
+    proc = subprocess.Popen([window, "fr" if FRENCH else "en", at("icon.bmp")] + ([picture] if picture else []), env=env,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    lock = threading.Lock()
+
+    def tell(*fields):
+        with lock:
+            try:
+                proc.stdin.write("\t".join(re.sub(r"[\t\r\n]", " ", str(x)) for x in fields) + "\n")
+                proc.stdin.flush()
+            except (OSError, ValueError):
+                pass  # it was closed
+
+    def probe(n, p):
+        if p.get("LocalServer") == "yes":
+            tell("state", n, "local")
+        else:
+            threading.Thread(target=lambda: tell("state", n, "ok" if reachable(p) else "bad"), daemon=True).start()
+
+    def show(selected):
+        tell("clear")
+        for n in profiles():
+            p = read_ini(at("profiles", n + ".ini"))
+            if is_springfield(p):
+                about = say("The community's server, online, with an account there.",
+                            "Le serveur de la communauté, en ligne, avec un compte chez eux.")
+            elif p.get("LocalServer") == "yes":
+                about = say("Your own town on this computer, offline.", "Ta ville sur cet ordinateur, hors ligne.")
+            else:
+                about = say("A Tapped Out server of your own.", "Un serveur Tapped Out à toi.")
+            note = say("This server needs the game built from Project Springfield's APK (4.70.5).",
+                       "Ce serveur demande le jeu construit avec l'APK de Project Springfield (4.70.5).") \
+                if is_springfield(p) else \
+                say("This server needs the game built from EA's own APK (4.69.5); the installed one only talks to Project "
+                    "Springfield.", "Ce serveur demande le jeu construit avec l'APK d'EA (4.69.5) ; celui qui est "
+                    "installé ne parle qu'à Project Springfield.")
+            own = not is_springfield(p) and p.get("LocalServer") != "yes"
+            tell("server", n, p.get("Name", n), about, p.get("Server", ""), int(own), int(fits(p, library)), note)
+            probe(n, p)
+        tell("select", selected if selected in profiles() else current_profile())
+    tell("show", int(launcher_settings().get("Launcher", "yes") != "no"))
+    show(name)
+    chosen = None
+    for line in proc.stdout:
+        f = line.rstrip("\n").split("\t") + ["", "", ""]
+        if f[0] == "play" and f[1] in profiles():
+            chosen = f[1]
+        elif f[0] == "show":
+            extras.set_line(at("launcher.ini"), "Launcher", "yes" if f[1] == "1" else "no")
+        elif f[0] == "probe" and f[1] in profiles():
+            probe(f[1], read_ini(at("profiles", f[1] + ".ini")))
+        elif f[0] == "delete" and f[1] in profiles() and len(profiles()) > 1:
+            if read_ini(at("profiles", f[1] + ".ini")).get("Own") == "yes":
+                os.remove(at("profiles", f[1] + ".ini"))
+            show(name)
+        elif f[0] == "save":
+            title = f[2].strip()
+            try:
+                if not title:
+                    tell("error", say("Give the server a name.", "Donne un nom au serveur."))
+                    continue
+                text = extras.server_profile(title, f[3])
+            except ValueError:
+                tell("error", say("That is not an address. It looks like http://192.168.1.20:9000",
+                                  "Ce n'est pas une adresse. Exemple : http://192.168.1.20:9000"))
+                continue
+            n = f[1]
+            if n not in profiles():
+                base = re.sub(r"[^a-z0-9]+", "-", title.lower().encode("ascii", "ignore").decode()).strip("-") or "server"
+                n = next(x for x in [base] + ["%s-%d" % (base, i) for i in range(2, 1000)]
+                         if x not in profiles() and x != "current")
+            elif is_springfield(read_ini(at("profiles", n + ".ini"))) or \
+                    read_ini(at("profiles", n + ".ini")).get("LocalServer") == "yes":
+                continue
+            with open(at("profiles", n + ".ini.new"), "w", encoding="utf-8") as out:
+                out.write(text)
+            os.replace(at("profiles", n + ".ini.new"), at("profiles", n + ".ini"))
+            show(n)
+    code = proc.wait()
+    return name if code not in (0, 1) else chosen  # it could not open: the game starts as it did without it
+
+
+def update_game():
+    """Installs the new version, with a window that shows how far it is. True when it is there."""
+    print("updating Donut Stream...", flush=True)
+    steps = {"download": say("Downloading the new version", "Téléchargement de la nouvelle version")}
+    if FRENCH:  # the installer's steps (setup/install.py)
+        steps.update({"Checking this PC and the APK": "Vérification de l'ordinateur et de l'APK",
+                      "Getting the tools": "Préparation des outils",
+                      "Taking the game out of the APK": "Extraction du jeu depuis l'APK",
+                      "Converting the game's code": "Conversion du code du jeu",
+                      "Building the game": "Compilation du jeu",
+                      "Setting up the server on this PC": "Installation du serveur sur cet ordinateur",
+                      "Putting the game together": "Assemblage du jeu"})
+    window, proc = at("stable", "launcher"), None
+    if os.path.exists(window) and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        shutil.copy2(window, window + "-update")  # the installer replaces the first one
+        proc = subprocess.Popen([window + "-update", "fr" if FRENCH else "en", at("icon.bmp")] +
+                                ([backdrop()] if backdrop() else []), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                text=True, encoding="utf-8")
+
+    def tell(percent, step):
+        print("  %3d%% %s" % (percent, steps.get(step, step)), flush=True)
+        if proc:
+            try:
+                proc.stdin.write("progress\t%d\t%s\n" % (percent, steps.get(step, step)))
+                proc.stdin.flush()
+            except (OSError, ValueError):
+                pass  # the window was closed; the work goes on
+    try:
+        update.install(T, tell)
+        return True
+    except RuntimeError as e:
+        notice(say("Donut Stream was not updated: %s.\nThe version you have still works.",
+                   "Donut Stream n'a pas été mis à jour : %s.\nTa version actuelle marche toujours.") % e)
+        return False
+    finally:
+        if proc:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            proc.wait()
+            os.remove(window + "-update")
+
+
+def again(a):
+    """Starts this script anew, as the update may have changed it."""
+    os.environ["DONUT_STREAM_UPDATED"] = "1"
+    os.execv(sys.executable, [sys.executable, at("play.py")] + a)
+
+
 def check(p, name):
     rows = extras.examine(T, p, launcher_settings())
     lines = ["%-8s %s%s" % (state, what, ": " + advice if advice else "") for state, what, advice in rows]
@@ -464,6 +703,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="print the settings and start nothing")
     ap.add_argument("--check", action="store_true", help="look for what is missing on this computer")
     ap.add_argument("--share-log", action="store_true", help="write a copy of the last log without tokens and ids")
+    ap.add_argument("--servers", action="store_true", help="show the window with the servers, even when it is turned off")
     towns = ap.add_mutually_exclusive_group()
     towns.add_argument("--backup", action="store_true", help="back up the offline towns now")
     towns.add_argument("--backups", action="store_true", help="list the town backups")
@@ -499,13 +739,29 @@ def main():
         if not lock:
             notice("The game is already running.")
             return 1
+        updated = os.environ.pop("DONUT_STREAM_UPDATED", "") == "1"
+        automatic = os.path.exists(at("settings.ini")) and read_ini(at("settings.ini")).get("AutoUpdate") == "yes"
+        if automatic and not updated and update.newer(update.look(T, timeout=4), update.installed(T)) and update_game():
+            again(sys.argv[1:])
+        if a.servers or not (updated or a.profile or a.use or launcher_settings().get("Launcher", "yes") == "no"):
+            name = choose_server(name)
+            if name is None:
+                return 0
+            with open(at("profiles", "current.txt"), "w", encoding="ascii") as f:
+                f.write(name + "\n")
+            p = read_ini(at("profiles", name + ".ini"))
+            work = at(p.get("Work") or "work")
+            if not os.path.exists(work):
+                notice("The game's files for this server are missing: %s. Run linux/install.py again." % work)
+                return 1
     if not os.path.exists(at("settings.ini")):
-        shutil.copyfile(at("settings-default.ini"), at("settings.ini"))
+        first_settings()
     settings = read_ini(at("settings.ini"))
 
     # What the player's own environment says wins over everything here.
     own = {k: v for k, v in os.environ.items() if k.startswith(("ARC_", "SDL_"))}
-    env = {"ARC_LIBRARY": library, "ARC_SETTINGS_INI": at("settings.ini"), **profile_env(p, work)}
+    env = {"ARC_LIBRARY": library, "ARC_SETTINGS_INI": at("settings.ini"), "ARC_UPDATE_FILE": at("update.ini"),
+           "ARC_UPDATE_REQUEST": at("update-request"), "ARC_VERSION": update.installed(T), **profile_env(p, work)}
     env.update(settings_env(settings))
     if not a.dry_run:
         env.update(overlay_env(os.path.join(work, "assets"), settings.get("NoWinter") == "yes"))
@@ -526,6 +782,7 @@ def main():
         os.replace(log, os.path.splitext(log)[0] + "-prev.log")
     launcher = launcher_settings()
     keep_town(launcher)
+    watch = update.Watch(T)
     server = start_server(p["Server"]) if p.get("LocalServer") == "yes" else None
     print("starting the game (log: %s)..." % log, flush=True)
     try:
@@ -542,9 +799,13 @@ def main():
     finally:
         stop(server)
         keep_town(launcher)
+        wanted = watch.stop()
     print("the game ended (exit %d)" % code)
     if code:
         notice("The game stopped because of a problem (exit %d). The end of its log says what happened: %s" % (code, log))
+    if wanted:
+        update_game()
+        again([name])
     return 0 if code == 0 else 1
 
 
