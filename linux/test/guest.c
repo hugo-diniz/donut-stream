@@ -60,6 +60,7 @@ void glBindAttribLocation(u32, u32, const char*);
 void glLinkProgram(u32);
 void glGetProgramiv(u32, u32, int*);
 void glUseProgram(u32);
+void glBindBuffer(u32, u32);
 void glVertexAttribPointer(u32, int, u32, unsigned char, int, const void*);
 void glEnableVertexAttribArray(u32);
 void glDrawArrays(u32, int, int);
@@ -143,6 +144,21 @@ void Java_test_init(void* env, void* cls) {
     if (good) p[5] = 1, good = munmap(p, 1ul << 30) == 0;
   }
   check("mmap", good);
+  // 1.5 GB in 1 MB blocks, freed at once, as a download does: it has to go back while the leak for the loading is on.
+  for (int i = 0; i < 1500; ++i) {
+    char* block = malloc(1 << 20);
+    for (int k = 0; k < 1 << 20; k += 4096) block[k] = 1;
+    free(block);
+  }
+  char statm[64] = {0};
+  long pages = 0;
+  fd = open("/proc/self/statm", 0);
+  read(fd, statm, sizeof statm - 1);
+  char* c = statm;
+  while (*c > ' ') ++c;
+  for (++c; *c > ' '; ++c) pages = pages * 10 + *c - '0';
+  printf("guest: %ld MB in memory\n", pages >> 8);
+  check("freed memory goes back", pages > 0 && pages >> 8 < 900);
   u64 dice[2] = {0, 0};
   check("getrandom", getrandom(dice, sizeof dice, 0) == sizeof dice && dice[0] && dice[0] != dice[1]);
   printf("guest: dice %lx\n", dice[0]);
@@ -254,9 +270,11 @@ void Java_com_bight_android_jni_BGCoreJNIBridge_OGLESRender(void* env, void* cls
     glGetProgramiv(program, 0x8B82, &ok);
     check("program", ok);
   }
+  glViewport(0, 0, 1280, 720);
   glClearColor(0.2f, 0.4f, 0.8f, 1.0f);
   glClear(0x4000);
   glUseProgram(program);
+  glBindBuffer(0x8892, 0);
   glVertexAttribPointer(0, 2, 0x1406, 0, 0, corners);
   glEnableVertexAttribArray(0);
   glDrawArrays(4, 0, 3);

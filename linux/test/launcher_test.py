@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """launcher_test.py -- tests play.py's town backups, log cleaning, check and helpers in a made-up app folder."""
+import hashlib
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.dont_write_bytecode = True
 import extras  # noqa: E402
+import play  # noqa: E402
+import update  # noqa: E402
 
 GAME = """#!/bin/sh
 echo "access_token=abc123secret user@example.com"
@@ -32,7 +37,7 @@ class Launcher(unittest.TestCase):
         self.write("work/assets/x", "")
         self.write("stable/arc_boot", GAME)
         os.chmod(self.path("stable/arc_boot"), 0o755)
-        for n in ("play.py", "extras.py"):
+        for n in ("play.py", "extras.py", "update.py"):
             shutil.copy(os.path.join(os.path.dirname(HERE), n), self.app)
 
     def path(self, name):
@@ -102,6 +107,49 @@ class Launcher(unittest.TestCase):
         self.play(GROW="1")
         self.assertEqual(len(extras.backups(self.app)), 2)
 
+    def test_first_start_is_made_for_a_large_screen(self):
+        self.write("settings-default.ini", "# SmoothEdges: off\nSmoothEdges = off\nSharpenPicture = off\n")
+        self.play()
+        self.assertEqual(self.read("settings.ini"), "# SmoothEdges: off\nSmoothEdges = auto\nSharpenPicture = normal\n")
+        self.assertEqual(self.read("window.ini"), "fullscreen = 1\n")
+        self.write("settings.ini", "SharpenPicture = off\n")
+        self.play()
+        self.assertEqual(self.read("settings.ini"), "SharpenPicture = off\n")
+
+    def window(self, script, **env):
+        """play.py with a stand-in for the window: a shell script that says SCRIPT and keeps what it was told."""
+        self.write("stable/launcher", "#!/bin/sh\n%s\n" % script)
+        os.chmod(self.path("stable/launcher"), 0o755)
+        return self.play(DISPLAY=":none", **env)
+
+    def test_window_closed_starts_nothing(self):
+        code, said = self.window("exit 1")
+        self.assertEqual((code, "starting the game" in said), (0, False))
+
+    def test_window_that_cannot_open_starts_the_game(self):
+        self.assertIn("starting the game", self.window("exit 3")[1])
+
+    def test_window_turned_off(self):
+        self.window("printf 'show\\t0\\n'; exit 1")
+        self.assertIn("\nLauncher = no\n", self.read("launcher.ini"))
+        self.assertIn("starting the game", self.window("exit 1")[1])
+
+    def test_window_adds_changes_and_plays_a_server(self):
+        code, said = self.window("printf 'save\\t\\tChez moi\\t192.168.1.20:9000/\\nplay\\tchez-moi\\n'; exit 0")
+        self.assertIn("server profile: Chez moi (chez-moi)", said)
+        self.assertEqual(self.read("profiles/current.txt"), "chez-moi\n")
+        self.assertIn("Server = http://192.168.1.20:9000\n", self.read("profiles/chez-moi.ini"))
+        self.window("printf 'save\\tchez-moi\\tAilleurs\\thttps://example.test\\n'; exit 1")
+        self.assertIn("Name = Ailleurs\nServer = https://example.test:443\n", self.read("profiles/chez-moi.ini"))
+        self.window("printf 'delete\\tchez-moi\\ndelete\\tserver\\n'; exit 1")
+        self.assertEqual((os.path.exists(self.path("profiles/chez-moi.ini")),
+                          os.path.exists(self.path("profiles/server.ini"))), (False, True))
+
+    def test_window_refuses_what_is_no_address(self):
+        for bad in ("pas une adresse!", "ftp://host", "http://host/path", "http://a:b@host", "http://host:99999", ""):
+            with self.assertRaises(ValueError, msg=bad):
+                extras.server_address(bad)
+
     def test_game_failure_is_told(self):
         self.assertEqual(self.play(END="2")[0], 1)
 
@@ -143,6 +191,57 @@ class Launcher(unittest.TestCase):
             self.assertEqual(extras.wrapped(["game"], {"GameMode": "yes", "MangoHud": "yes"}), ["game"])
         finally:
             extras.shutil.which = found
+
+    def test_update(self):
+        self.assertTrue(update.newer("1.10.0", "1.9.3") and update.newer("1.0", ""))
+        self.assertFalse(update.newer("1.1.0", "1.1.0") or update.newer("<html>", "1.0") or update.newer("", "1.0"))
+        self.assertEqual(update.look(self.app, "file:///nowhere"), "")
+        self.write("latest", "2.0\n")
+        address = "file://" + self.path("latest").replace(" ", "%20")
+        self.assertEqual(update.look(self.app, address), "2.0")
+        with open(self.path("update.ini")) as f:
+            self.assertEqual(f.read(), "Latest = 2.0\n")
+        watch = update.Watch(self.app, now=False)
+        self.write("update-request", "update")
+        self.assertTrue(watch.stop())
+        # An installer that only notes how it was called, in a repository like GitHub's archive of it.
+        self.write("version.txt", "1.0\n")
+        self.write("repo/donut-main/VERSION", "2.0\n")
+        self.write("repo/donut-main/linux/install.py", "import sys\nprint('[1/2] Working: 50%')\n"
+                   "open(sys.argv[2] + '/called', 'w').write('|'.join(sys.argv[3:]))\n")
+        with tarfile.open(self.path("repo.tar.gz"), "w:gz") as t:
+            t.add(self.path("repo/donut-main"), "donut-main")
+        archive, told = "file://" + self.path("repo.tar.gz").replace(" ", "%20"), []
+        with self.assertRaisesRegex(RuntimeError, "install.sh"):
+            update.install(self.app, lambda *x: told.append(x), archive)
+        self.write("../build/player.apk", "")
+        self.write("installed.ini", "Server = springfield\nBuildIn = auto\nDesktop = no\n")
+        update.install(self.app, lambda *x: told.append(x), archive)
+        self.assertEqual(told, [(0, "download"), (25, "Working")])
+        with open(self.path("../called")) as f:
+            self.assertEqual(f.read(), "--server|springfield|--build-in|auto|--update|--no-desktop")
+        self.write("version.txt", "2.0\n")
+        with self.assertRaisesRegex(RuntimeError, "no newer"):
+            update.install(self.app, lambda *x: None, archive)
+
+    def test_larger_pictures(self):
+        os.makedirs(self.path("content/event"))
+        with zipfile.ZipFile(self.path("content/event/big-r1.zip"), "w") as z:
+            z.writestr("0", "index")
+            z.writestr("1", "pictures")
+        with open(self.path("content/event/big-r1.zip"), "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        fetch = lambda d: play.fetch_larger(self.path("assets"), (("event/big-r2", "event/big-r1", d),),  # noqa: E731
+                                            "file://" + self.path("content").replace(" ", "%20") + "/")
+        target = self.path("assets/dlc/event/big-r1")
+        fetch(digest)  # the game does not have the small one: nothing to replace
+        self.assertFalse(os.path.exists(target))
+        self.write("assets/dlc/event/big-r2/1", "small")
+        fetch("0" * 64)
+        self.assertFalse(os.path.exists(target))
+        fetch(digest)
+        with open(os.path.join(target, "1")) as f:
+            self.assertEqual(f.read(), "pictures")
 
 
 if __name__ == "__main__":

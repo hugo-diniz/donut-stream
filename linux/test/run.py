@@ -49,7 +49,7 @@ class Probe(http.server.BaseHTTPRequestHandler):
 
 def boot(name, *args, **env):
     """Runs the library; returns the exit code and everything it said."""
-    setting = {"ARC_ANY_LIBRARY": "1", "ARC_LEAK_FREE": "1", "ARC_ZERO_HEAP": "1", "ALSOFT_DRIVERS": "null", "SDL_VIDEODRIVER": "x11", "SDL_AUDIODRIVER": "dummy",
+    setting = {"ARC_ANY_LIBRARY": "1", "ARC_LEAK_FREE": "1", "ARC_QUARANTINE_MB": "64", "ARC_ZERO_HEAP": "1", "ALSOFT_DRIVERS": "null", "SDL_VIDEODRIVER": "x11", "SDL_AUDIODRIVER": "dummy",
                "ARC_SETTINGS_INI": os.path.join(WORK, "settings.ini"), **env}
     command = ["xvfb-run", "-a", "-s", "-screen 0 1600x900x24", os.path.join(WORK, "build", "arc_boot"), "--window",
                "--assets=" + os.path.join(WORK, "work"), *args, os.path.join(WORK, "libguest.so")]
@@ -115,6 +115,19 @@ def main():
     check("a thread's fault is reported", "faulted: Segmentation fault on write of 0x123" in said)
     check("reading unmapped memory is refused", "guarded memory reads: ok" in said)
     check("normal exit", code == 0)
+    check("graphics calls on their own thread", "[glq] graphics calls on their own thread" in said)
+    code, plain = boot("one-thread", "--entry=Java_test_init", "--entry=" + BRIDGE + "OGLESRender", "--loop", "--frames=20",
+                       "--shot=" + os.path.join(WORK, "plain.ppm"), ARC_GL_THREAD="0")
+    check("graphics calls on the game's thread", code == 0 and "[glq]" not in plain and
+          pixel("plain.ppm", 640, 360) == (255, 217, 26))
+    with open(os.path.join(WORK, "update.ini"), "w") as f:
+        f.write("Latest = 1.10.0\n")
+    code, _ = boot("update", "--entry=Java_test_init", "--entry=" + BRIDGE + "OGLESRender", "--loop", "--frames=400",
+                   ARC_VERSION="1.9.3", ARC_UPDATE_FILE=os.path.join(WORK, "update.ini"),
+                   ARC_UPDATE_REQUEST=os.path.join(WORK, "update-request"),
+                   ARC_WINDOW_SCRIPT="4:panel,6:panelrow=AutoUpdate,8:shot=%s/updates.ppm,10:panelrow=UpdateNow" % WORK)
+    asked = open(os.path.join(WORK, "update-request")).read() if os.path.exists(os.path.join(WORK, "update-request")) else ""
+    check("F1 panel asks for the update and closes", code == 0 and asked == "update")
     check("picture: the triangle", pixel("town.ppm", 640, 360) == (255, 217, 26))
     check("picture: the background", pixel("town.ppm", 5, 5) == (51, 102, 204))
     check("F1 panel drawn", pixel("panel.ppm", 640, 360) != (255, 217, 26))
@@ -122,6 +135,15 @@ def main():
         saved = f.read()
     check("F1 panel saves", "# kept" in saved and "ZoomLimits = custom" in saved)
     check("window resized", open(os.path.join(WORK, "last.ppm"), "rb").read(12).startswith(b"P6\n1000 600"))
+
+    code, said = boot("sharp", "--entry=Java_test_init", "--entry=" + BRIDGE + "OGLESRender", "--loop", "--frames=20",
+                      "--shot=" + os.path.join(WORK, "sharp.ppm"), ARC_RENDER_SCALE="2", ARC_SHARPEN="1")
+    _, auto = boot("auto", "--entry=Java_test_init", "--entry=" + BRIDGE + "OGLESRender", "--loop", "--frames=150",
+                   ARC_RENDER_SCALE="auto")
+    check("automatic resolution", "automatic resolution: starts with" in auto)
+    check("sharpened picture: shader and size", "sharpening shader: ok" in said and "into a 2560x1440 target" in said)
+    check("sharpened picture: colours kept", pixel("sharp.ppm", 640, 360) == (255, 217, 26) and
+          {pixel("sharp.ppm", x, y) for x in (0, 1279) for y in (0, 719)} == {(51, 102, 204)})
 
     state = os.path.join(WORK, "window.ini")
     with open(state, "w") as f:
