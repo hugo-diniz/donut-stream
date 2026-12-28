@@ -136,7 +136,8 @@ def redact(text, home=None):
     if len(home) > 1:
         text = text.replace(home, "~")
     text = re.sub(r"[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+", "<email>", text)
-    text = re.sub(r"(?i)\b(bearer|basic)\s+[\w.~+/=-]{8,}", r"\1 <hidden>", text)
+    text = re.sub(r"(?i)\b(bearer|basic)\s+[^\s\"'<>]{8,}", r"\1 <hidden>", text)  # colons too: EA's are AT0:2.0:...
+    text = re.sub(r"\b[A-Z]{2}\d:\d\.\d:[^\s\"'&,;<>)}\]]+", "<token>", text)  # one of those, wherever it is
     # name=value, name: value, "name": "value" and <name>value</name>
     secret = (r"[\w-]*(?:token|secret|password|passwd|session|signature|cookie|auth_params|authorization|authcode|"
               r"(?:user|player|persona|pid|account|android|device|advertising|mayhem|nucleus|town|land)[_-]?id)")
