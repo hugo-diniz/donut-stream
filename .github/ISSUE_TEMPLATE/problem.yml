@@ -1,0 +1,34 @@
+name: Something does not work
+description: The installer stops, the game does not start, or something in it is wrong
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw. A picture helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: F1, then Updates
+      placeholder: 1.1.0
+  - type: input
+    id: system
+    attributes:
+      label: Your computer
+      description: Distribution, desktop and graphics card
+      placeholder: Fedora 45, KDE on Wayland, Radeon Vega 11
+    validations:
+      required: true
+  - type: dropdown
+    id: server
+    attributes:
+      label: Where do you play?
+      options: [Project Springfield, Offline on this computer, A server of my own, I am still installing]
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Drop in the file made by `./donut-stream --share-log`. Look through it first; the game's own logs can hold your account id and a sign-in token.
