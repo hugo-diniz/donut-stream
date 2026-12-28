@@ -11,6 +11,10 @@
 
 namespace mods {
 
+bool IsQuitButton(uint64_t button);  // camera.cpp: a button of the HUD is the quit button
+void PressQuit();                    // camera.cpp: as if it was pressed
+bool TakeQuitPress();  // camera.cpp: the quit button on the HUD was pressed since the last call
+
 // Once, after game.h is bound and before the game's first frame: hooks the game functions the mods change. Each mod
 // reads its own settings here (see the mod's file for its ARC_ names).
 void Install();

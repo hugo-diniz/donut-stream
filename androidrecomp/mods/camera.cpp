@@ -50,6 +50,7 @@ float ZoomMax() { return SettingFloat("ARC_ZOOM_MAX", 1.5f); }
 
 namespace {
 
+bool g_quit_press = false;   // the quit button was pressed (TakeQuitPress)
 bool g_button_zoom = false;  // a zoom button was pressed since the last frame (ZoomMemory takes it)
 
 // The HUD's press method (HUDHandler 0x125a36c, reached through the vtable from the press dispatcher 0x127e3c0;
@@ -70,6 +71,11 @@ void HudPressHook(Hooked& h) {
   }
   if (name && strcmp(name, "CensusButton") == 0) {  // tools\mod_scripts.py --census-button; hud.cpp
     detail::OpenCensus();
+    return;
+  }
+  if (name && strcmp(name, "QuitButton") == 0) {
+    Log("[ui] quit button pressed\n");
+    g_quit_press = true;
     return;
   }
   float want = -1;
@@ -100,15 +106,21 @@ void HudImageHook(Hooked& h) {
   const uint32_t id = static_cast<uint32_t>(h.X(1));
   h.Original();
   if (h.X(0)) return;
-  static int64_t bar_id = -1, census_id = -1;
+  static int64_t bar_id = -1, census_id = -1, quit_id = -1;
   static const char kBar[] = "MOD_ZoomBar.rgb";
+  static const char kQuit[] = "MOD_Quit.rgb";
   static const char kCensus[] = "cityhall_menu.rgb";  // the game's own picture, the one its census window shows
   if (census_id == static_cast<int64_t>(id)) {
     h.SetX(0, Addr(kCensus));
     return;
   }
+  if (quit_id == static_cast<int64_t>(id)) {
+    detail::PortPictures();
+    h.SetX(0, Addr(kQuit));
+    return;
+  }
   bool ours = bar_id == static_cast<int64_t>(id);
-  if (!ours && (bar_id < 0 || census_id < 0) && id) {
+  if (!ours && (bar_id < 0 || census_id < 0 || quit_id < 0) && id) {
     static uint64_t idbox;
     idbox = id;
     const uint64_t s = Call(0x13d38f0, {Addr(&idbox)}).x0;
@@ -117,6 +129,13 @@ void HudImageHook(Hooked& h) {
       census_id = id;
       Log("[ui] census button picture: layer id %u -> %s\n", id, kCensus);
       h.SetX(0, Addr(kCensus));
+      return;
+    }
+    if (name && strcmp(name, "QuitButtonImage") == 0) {
+      quit_id = id;
+      Log("[ui] quit button picture: layer id %u -> %s\n", id, kQuit);
+      detail::PortPictures();
+      h.SetX(0, Addr(kQuit));
       return;
     }
     if (name && strcmp(name, "ZoomBarImage") == 0) {
@@ -780,4 +799,24 @@ bool CameraFrame(uint64_t mgr, const FrameIn& in, FrameOut* out) {
 }
 
 }  // namespace detail
+bool IsQuitButton(uint64_t button) {
+  static uint64_t idbox;
+  if (!Readable(button + 0x90, 8)) return false;
+  Read(button + 0x90, &idbox);
+  if (!idbox) return false;
+  const uint64_t s = Call(0x13d38f0, {Addr(&idbox)}).x0;
+  return s && Readable(s, 11) && strcmp(reinterpret_cast<const char*>(s), "QuitButton") == 0;
+}
+
+void PressQuit() {
+  Log("[ui] quit button pressed\n");
+  g_quit_press = true;
+}
+
+bool TakeQuitPress() {
+  const bool pressed = g_quit_press;
+  g_quit_press = false;
+  return pressed;
+}
+
 }  // namespace mods
