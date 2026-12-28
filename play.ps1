@@ -115,7 +115,11 @@ foreach ($k in $iconGroups.Keys) {
 }
 # SmoothEdges: off, 1.5 or 2 = the town drawn at that many times the window's size and scaled down (ARC_RENDER_SCALE).
 if ($settings.ContainsKey("SmoothEdges")) {
-    $envs.ARC_RENDER_SCALE = $(switch ($settings.SmoothEdges) { "1.5" { "1.5" } "2" { "2" } default { "1" } })
+    $envs.ARC_RENDER_SCALE = $(switch ($settings.SmoothEdges) { "1.5" { "1.5" } "2" { "2" } "auto" { "auto" } default { "1" } })
+}
+# SharpenPicture: off, normal or strong = the finished picture is sharpened (ARC_SHARPEN).
+if ($settings.ContainsKey("SharpenPicture")) {
+    $envs.ARC_SHARPEN = $(switch ($settings.SharpenPicture) { "normal" { "0.4" } "strong" { "1" } default { "0" } })
 }
 # WheelZoomSpeed: slow, normal or fast = one notch of the mouse wheel multiplies the zoom by 1.05, 1.1 or 1.2
 # (ARC_ZOOM_SPEED). A number between 1.01 and 2 is passed on as it is.
