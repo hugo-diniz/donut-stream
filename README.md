@@ -2,7 +2,7 @@
 
 <p align="center">
 <a href="https://github.com/hugo-diniz/donut-stream/actions/workflows/tests.yml"><img src="https://github.com/hugo-diniz/donut-stream/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
-<a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.1.0-ffcf20" alt="Version 1.1.0"></a>
+<a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.1.1-ffcf20" alt="Version 1.1.1"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-2ea44f" alt="Licence: MIT"></a>
 <a href="#credits"><img src="https://img.shields.io/badge/AI-assisted-5b8def" alt="AI assisted"></a>
 </p>

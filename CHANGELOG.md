@@ -2,6 +2,10 @@
 
 The newest version is at the top. Installed games look at `VERSION` to find out about it.
 
+## 1.1.1 (28 December 2026)
+
+* `--share-log` left part of the sign-in token of Project Springfield in the copy of the log. If you shared such a file made with 1.1.0 or earlier, delete it where you posted it and sign in again.
+
 ## 1.1.0 (28 December 2026)
 
 The first version that has run the real game.
