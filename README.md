@@ -21,7 +21,7 @@
 |![The Christmas title screen](docs/images/donut-stream-christmas.jpg)|![The title screen](docs/images/donut-stream-title.jpg)|
 |The Christmas title screen, in its larger version|The everyday one|
 |![The servers](docs/images/donut-stream-launcher.png)|![The settings](docs/images/donut-stream-settings.jpg)|
-|Your servers, before the game|The settings, F1 in the game|
+|Your servers, before the game|Settings and updates, F1 in the game|
 
 > [!NOTE]
 > **It runs, and it is young.** Version 4.70.5 (Project Springfield's APK) has been played online on one computer: Fedora 45, KDE on Wayland, 2560x1440 on an integrated Radeon Vega 11, at about 80 to 140 pictures a second. Only the start of the game has been played. EA's 4.69.5 and offline play have only been tested with a stand-in program (`linux/test`).
@@ -71,7 +71,7 @@ The game goes into `~/.local/share/donut-stream`; name another folder after the 
 
 **Made for Linux**
 
-|||
+|What|How|
 |-|-|
 |**A picture for large screens**|The whole screen at its own resolution, drawn finer when the graphics card has time left, and sharpened|
 |**Fast**|Graphics on a thread of their own, and a build for your exact processor|
